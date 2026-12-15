@@ -1,0 +1,19 @@
+.ciatto-sideask{width:min(860px,100%);min-width:0;margin:0 auto 10px;padding:14px 16px;border:1px solid var(--v2-border, #373b44);border-radius:18px;background:var(--v2-surface,#17191e);box-shadow:0 14px 32px rgba(0,0,0,.18);display:flex;flex-direction:column;gap:12px;max-height:min(56dvh,520px);color:var(--v2-text,inherit);overflow:hidden}
+.ciatto-sideask-header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.ciatto-sideask-header strong{display:block;font-size:14px;line-height:1.4}
+.ciatto-sideask-header p,.ciatto-sideask-placeholder{font-size:12px;line-height:1.5;color:var(--v2-muted,#a0a0a0);margin:4px 0 0}
+.ciatto-sideask-header button,.ciatto-sideask-entry-actions button{min-height:32px;flex-shrink:0}
+.ciatto-sideask-answers{display:flex;flex-direction:column;min-height:0;max-height:min(32dvh,300px);overflow-y:auto;overscroll-behavior:contain;gap:12px}
+.ciatto-sideask-entry{display:flex;flex-direction:column;gap:8px}
+.ciatto-sideask-question{background:var(--v2-surface-2,#292b30);border-radius:12px;padding:9px 12px;align-self:flex-end;overflow-wrap:anywhere;max-width:90%;font-size:13px}
+.ciatto-sideask-answer{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;font-size:13px}
+.ciatto-sideask-entry-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ciatto-sideask-entry-actions small{margin-right:auto;color:var(--v2-muted,#999);font-size:11px}
+.ciatto-sideask-form{display:flex;align-items:stretch;gap:10px;min-width:0}
+.ciatto-sideask-field{display:flex;min-width:0;flex:1}
+.ciatto-sideask-field .v2-input{min-width:0;max-width:100%;width:100%;resize:vertical;min-height:64px;max-height:140px;line-height:1.5}
+.ciatto-sideask-send{flex:0 0 auto;min-width:118px;min-height:48px;white-space:nowrap;word-break:keep-all;align-self:stretch}
+.ciatto-sideask-error{color:#ef9a9a;font-size:12px;line-height:1.4}
+.ciatto-sideask-progress{margin:0;color:var(--v2-muted,#999);font-size:12px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:640px){.ciatto-sideask{border-radius:14px;padding:12px;gap:10px;margin-bottom:8px;max-height:min(48dvh,440px)}.ciatto-sideask-header p{font-size:11px}.ciatto-sideask-answers{max-height:23dvh}.ciatto-sideask-form{flex-direction:column;gap:8px}.ciatto-sideask-field .v2-input{min-height:50px;resize:none}.ciatto-sideask-send{width:100%;min-height:42px}}

@@ -1,0 +1,53 @@
+
+.agentbot-voice-dock {
+ position: fixed; inset-inline-end: 20px; bottom: max(104px, env(safe-area-inset-bottom));
+ width: min(390px, calc(100vw - 32px)); max-height: calc(100dvh - 128px);
+ z-index: 45; display: flex; flex-direction: column; gap: 12px;
+ box-sizing: border-box; padding: 16px; border-radius: 20px;
+ color: var(--v2-text); background: var(--v2-surface-2, #202126);
+ border: 1px solid var(--v2-border-strong, #444); box-shadow: 0 16px 52px #0005;
+}
+.agentbot-voice-dock.is-minimized { width: min(420px, calc(100vw - 32px)); gap: 8px; padding: 10px 12px; border-radius: 16px; }
+.voice-dock-header { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.voice-dock-avatar { display:grid; place-items:center; width:64px; height:64px; flex:0 0 64px; border-radius:50%; background:var(--v2-bg); overflow:hidden; }
+.voice-dock-avatar .cb-mascot { width: 60px; height:60px; }
+.is-minimized .voice-dock-avatar {width:40px;height:40px;flex-basis:40px;}
+.is-minimized .voice-dock-avatar .cb-mascot {width:38px;height:38px;}
+.voice-dock-identity { min-width:0; flex:1; display:flex; flex-direction:column; gap:5px; }
+.voice-dock-identity strong { font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.voice-dock-status { display:flex; align-items:baseline; gap:6px; color:var(--v2-muted); font-size:12px; line-height:1.4; overflow-wrap:anywhere; }
+.voice-status-dot {display:inline-block;flex:0 0 7px;width:7px;height:7px;background:var(--v2-muted);border-radius:50%;}
+.voice-status-dot.is-live {background:#36b991;}
+.voice-square,.voice-control,.voice-text-button {font:inherit;cursor:pointer;color:inherit;}
+.voice-square {width:36px;height:36px;display:grid;place-items:center;flex-shrink:0;border:1px solid var(--v2-border);border-radius:10px;background:transparent;}
+.voice-dock-body {display:flex;flex-direction:column;gap:10px;min-height:0;overflow:auto;}
+.voice-dock-body[hidden] {display:none;}
+.voice-dock-context {display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:var(--v2-muted);}
+.voice-text-button {background:none;border:0;font-size:12px;color:var(--v2-accent);text-align:end;}
+.voice-conversation {display:flex;flex-direction:column;gap:12px;min-height:112px;max-height:30dvh;overflow:auto;overscroll-behavior:contain;padding:12px;border-radius:14px;background:var(--v2-bg);border:1px solid var(--v2-border);}
+.voice-conversation>p,.voice-thinking {font-size:12px;line-height:1.5;color:var(--v2-muted);margin:0;}
+.voice-entry {display:flex;flex-direction:column;gap:4px;font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;}
+.voice-entry strong {font-size:11px;color:var(--v2-muted);}
+.voice-entry.user {align-self:flex-end;max-width:92%;padding:8px 10px;border:1px solid var(--v2-border);border-radius:12px;}
+.voice-composer {display:flex;gap:8px;min-width:0;}
+.voice-composer input {flex:1;min-width:0;}
+.voice-settings {font-size:12px;color:var(--v2-muted);}
+.voice-settings summary {cursor:pointer;padding:4px 0;}
+.voice-settings label {display:flex;flex-direction:column;gap:6px;margin-top:8px;}
+.voice-settings p {font-size:11px;line-height:1.5;margin-bottom:0;}
+.voice-dock-error {font-size:12px;color:var(--v2-danger,#e36b6b);margin:0;overflow-wrap:anywhere;}
+.voice-dock-controls {display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex-shrink:0;}
+.voice-control {min-height:40px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 10px;border:1px solid var(--v2-border);border-radius:12px;background:var(--v2-bg);font-size:12px;}
+.voice-control:disabled {opacity:.45;cursor:not-allowed;}
+.voice-control.voice-recording {color:var(--v2-danger);border-color:var(--v2-danger);}
+.voice-control.voice-hangup {margin-inline-start:auto;color:var(--v2-danger);}
+.voice-control:focus-visible,.voice-square:focus-visible,.voice-text-button:focus-visible {outline:2px solid var(--v2-accent);outline-offset:2px;}
+@media(max-width:600px) {
+ .agentbot-voice-dock,.agentbot-voice-dock.is-minimized {inset-inline:10px;bottom:max(92px,env(safe-area-inset-bottom));width:auto;max-height:calc(100dvh - 116px);}
+ .voice-conversation {max-height:24dvh;}
+ .voice-dock-avatar {width:48px;height:48px;flex-basis:48px;}
+ .voice-dock-avatar .cb-mascot {width:46px;height:46px;}
+}
+
+.voice-settings .voice-auto-end {flex-direction:row;align-items:center;gap:8px;}
+.voice-entry.system {font-size:11px;color:var(--v2-muted);border-top:1px solid var(--v2-border);padding-top:8px;}

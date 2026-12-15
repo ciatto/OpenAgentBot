@@ -1,0 +1,22 @@
+{
+	"name": "@ciatto/agentbot",
+	"private": true,
+	"version": "1.2.4",
+	"type": "module",
+	"scripts": {
+		"dev": "vite --host 0.0.0.0",
+		"build": "tsc --noEmit && vite build && bun scripts/precompress.mjs",
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"react": "19.2.8",
+		"react-dom": "19.2.8"
+	},
+	"devDependencies": {
+		"@types/react": "19.3.3",
+		"@types/react-dom": "19.3.0",
+		"typescript": "7.0.2",
+		"vite": "8.4.2"
+	},
+	"packageManager": "bun@1.4.2"
+}

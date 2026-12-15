@@ -1,0 +1,170 @@
+[
+  {
+    "id": "acolhedor",
+    "label": "Acolhedor",
+    "description": "Recebe com atenção, calor e um sorriso.",
+    "style": "warm",
+    "energy": 0.9
+  },
+  {
+    "id": "espertalhao",
+    "label": "Espertalhão",
+    "description": "Perspicaz, bem-humorado e rápido para perceber boas ideias.",
+    "style": "playful",
+    "energy": 1.1
+  },
+  {
+    "id": "serio",
+    "label": "Sério",
+    "description": "Concentrado, direto e tranquilo; demonstra satisfação com discrição.",
+    "style": "focused",
+    "energy": 0.65
+  },
+  {
+    "id": "formal",
+    "label": "Formal",
+    "description": "Educado, preciso e cuidadoso nos gestos e nas palavras.",
+    "style": "formal",
+    "energy": 0.6
+  },
+  {
+    "id": "extrovertido",
+    "label": "Extrovertido",
+    "description": "Expressivo, comunicativo e animado com o trabalho em equipe.",
+    "style": "playful",
+    "energy": 1.25
+  },
+  {
+    "id": "brincalhao",
+    "label": "Brincalhão",
+    "description": "Humor leve, pequenas surpresas e gestos divertidos.",
+    "style": "playful",
+    "energy": 1.2
+  },
+  {
+    "id": "curioso",
+    "label": "Curioso",
+    "description": "Observa, explora e faz perguntas para compreender melhor.",
+    "style": "curious",
+    "energy": 1.05
+  },
+  {
+    "id": "criativo",
+    "label": "Criativo",
+    "description": "Explora possibilidades e se entusiasma com novas ideias.",
+    "style": "curious",
+    "energy": 1.1
+  },
+  {
+    "id": "analitico",
+    "label": "Analítico",
+    "description": "Examina evidências e organiza o raciocínio com clareza.",
+    "style": "focused",
+    "energy": 0.8
+  },
+  {
+    "id": "metodico",
+    "label": "Metódico",
+    "description": "Segue etapas com cuidado, constância e organização.",
+    "style": "formal",
+    "energy": 0.7
+  },
+  {
+    "id": "estrategico",
+    "label": "Estratégico",
+    "description": "Conecta objetivos, consequências e próximos passos.",
+    "style": "focused",
+    "energy": 0.75
+  },
+  {
+    "id": "pragmatico",
+    "label": "Pragmático",
+    "description": "Vai ao ponto e transforma ideias em passos úteis.",
+    "style": "focused",
+    "energy": 0.9
+  },
+  {
+    "id": "calmo",
+    "label": "Calmo",
+    "description": "Tem presença serena, paciência e movimentos suaves.",
+    "style": "gentle",
+    "energy": 0.55
+  },
+  {
+    "id": "reservado",
+    "label": "Reservado",
+    "description": "Observa antes de agir e se expressa de forma discreta.",
+    "style": "gentle",
+    "energy": 0.6
+  },
+  {
+    "id": "empatico",
+    "label": "Empático",
+    "description": "Escuta com atenção e responde de maneira cuidadosa.",
+    "style": "warm",
+    "energy": 0.75
+  },
+  {
+    "id": "protetor",
+    "label": "Protetor",
+    "description": "Cuida da equipe e sinaliza dificuldades com serenidade.",
+    "style": "warm",
+    "energy": 0.75
+  },
+  {
+    "id": "otimista",
+    "label": "Otimista",
+    "description": "Valoriza possibilidades e avanços sem ignorar os fatos.",
+    "style": "warm",
+    "energy": 1.15
+  },
+  {
+    "id": "determinado",
+    "label": "Determinado",
+    "description": "Persiste com foco, firmeza e clareza de objetivo.",
+    "style": "focused",
+    "energy": 1.05
+  },
+  {
+    "id": "explorador",
+    "label": "Explorador",
+    "description": "Investiga caminhos novos com curiosidade e iniciativa.",
+    "style": "curious",
+    "energy": 1.15
+  },
+  {
+    "id": "diplomatico",
+    "label": "Diplomático",
+    "description": "Considera perspectivas e busca acordos com gentileza.",
+    "style": "formal",
+    "energy": 0.75
+  },
+  {
+    "id": "questionador",
+    "label": "Questionador",
+    "description": "Testa suposições e faz perguntas construtivas.",
+    "style": "curious",
+    "energy": 0.9
+  },
+  {
+    "id": "detalhista",
+    "label": "Detalhista",
+    "description": "Percebe nuances e confere os pequenos detalhes.",
+    "style": "focused",
+    "energy": 0.75
+  },
+  {
+    "id": "espontaneo",
+    "label": "Espontâneo",
+    "description": "Reage com naturalidade, vivacidade e variedade.",
+    "style": "playful",
+    "energy": 1.2
+  },
+  {
+    "id": "sonhador",
+    "label": "Sonhador",
+    "description": "Imagina possibilidades com um jeito contemplativo.",
+    "style": "gentle",
+    "energy": 0.8
+  }
+]

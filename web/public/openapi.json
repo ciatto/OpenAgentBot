@@ -1,0 +1,380 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "AgentBot — public discovery and protected process monitoring",
+    "version": "1.0.0",
+    "description": "Public read-only discovery, health and process status operations plus optional authenticated monitoring. Workspace APIs require separately issued credentials and are outside this document scope."
+  },
+  "servers": [
+    {
+      "url": "https://agentbot.chat"
+    }
+  ],
+  "paths": {
+    "/health/live": {
+      "get": {
+        "operationId": "getLiveness",
+        "summary": "Process liveness",
+        "tags": [
+          "Health"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Process is alive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "service": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "mode": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "const": "ok"
+                    }
+                  },
+                  "required": [
+                    "service",
+                    "version",
+                    "mode",
+                    "status"
+                  ]
+                },
+                "example": {
+                  "service": "ciatto-bot",
+                  "version": "3.4.25",
+                  "mode": "cloud",
+                  "status": "ok"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable; retry after the service recovers"
+          }
+        }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "operationId": "getLivenessAlias",
+        "summary": "Process liveness",
+        "tags": [
+          "Health"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Process is alive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "service": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "mode": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "const": "ok"
+                    }
+                  },
+                  "required": [
+                    "service",
+                    "version",
+                    "mode",
+                    "status"
+                  ]
+                },
+                "example": {
+                  "service": "ciatto-bot",
+                  "version": "3.4.25",
+                  "mode": "cloud",
+                  "status": "ok"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable; retry after the service recovers"
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "operationId": "getReadiness",
+        "summary": "Runtime readiness",
+        "description": "Checks database connectivity and schema readiness. AI and Python availability are informational.",
+        "tags": [
+          "Health"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Database and runtime schema ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "const": "ready"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "mode": {
+                      "type": "string"
+                    },
+                    "ai_credential": {
+                      "type": "string"
+                    },
+                    "python_sandbox": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "version",
+                    "mode",
+                    "ai_credential",
+                    "python_sandbox"
+                  ]
+                },
+                "example": {
+                  "status": "ready",
+                  "version": "3.4.25",
+                  "mode": "cloud",
+                  "ai_credential": "configured",
+                  "python_sandbox": "ready"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database or runtime schema unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                },
+                "example": {
+                  "error": {
+                    "code": "NOT_READY",
+                    "message": "Database unavailable"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/config": {
+      "get": {
+        "operationId": "getAuthConfig",
+        "summary": "Discover authentication mode",
+        "tags": [
+          "Authentication"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Authentication configuration flags",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "oidc_enabled": {
+                      "type": "boolean"
+                    },
+                    "manual_enabled": {
+                      "type": "boolean"
+                    },
+                    "local_mode": {
+                      "type": "boolean"
+                    },
+                    "mode": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "oidc_enabled",
+                    "manual_enabled",
+                    "local_mode",
+                    "mode"
+                  ]
+                },
+                "example": {
+                  "oidc_enabled": true,
+                  "manual_enabled": false,
+                  "local_mode": false,
+                  "mode": "cloud"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable; retry after the service recovers"
+          }
+        }
+      }
+    },
+    "/status": {
+      "get": {
+        "operationId": "getProcessStatus",
+        "summary": "Process liveness and uptime",
+        "description": "Status of this process only, not database readiness or a global SLA.",
+        "security": [],
+        "tags": [
+          "Health"
+        ],
+        "responses": {
+          "200": {
+            "description": "Process status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "service",
+                    "status",
+                    "scope",
+                    "uptime_seconds",
+                    "readiness_url",
+                    "observed_at"
+                  ],
+                  "properties": {
+                    "service": {
+                      "type": "string",
+                      "const": "ciatto-bot"
+                    },
+                    "status": {
+                      "type": "string",
+                      "const": "alive"
+                    },
+                    "scope": {
+                      "type": "string",
+                      "const": "process_liveness"
+                    },
+                    "uptime_seconds": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "readiness_url": {
+                      "type": "string",
+                      "const": "/health/ready"
+                    },
+                    "observed_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "description": "UTC observation time of this process status response."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "operationId": "scrapeProcessMetrics",
+        "summary": "Scrape aggregate process metrics",
+        "description": "Disabled unless a dedicated monitoring credential is configured. No workspace, user or URL labels.",
+        "security": [
+          {
+            "monitoringBearer": []
+          }
+        ],
+        "tags": [
+          "Monitoring"
+        ],
+        "responses": {
+          "200": {
+            "description": "Prometheus text exposition",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Monitoring credential required",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Monitoring is disabled"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "monitoringBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Dedicated operator monitoring token; not a workspace credential."
+      }
+    }
+  }
+}

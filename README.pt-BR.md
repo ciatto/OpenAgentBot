@@ -2,24 +2,55 @@
 
 **Agentes de IA de código aberto, sob seu controle.**
 
-[Site](https://agentbot.chat) · [English](README.md) · [Roadmap](ROADMAP.md)
+[Site](https://agentbot.chat) · [English](README.md) · [Guia Standalone](docs/agentbot-standalone.md) · [Roadmap](ROADMAP.md)
 
-AgentBot é uma iniciativa open-source para criar, executar e interagir com agentes de inteligência artificial em ambientes controlados pelo usuário. É a evolução do Ciatto Bot, cujo desenvolvimento começou em 30 de setembro de 2026.
+AgentBot é uma plataforma open-source para criar, executar e interagir com agentes de inteligência artificial em ambientes controlados pelo usuário. É a evolução open-source do Ciatto Bot, cujo desenvolvimento começou em 30 de setembro de 2026.
 
-## Estado do projeto
+## Stack
 
-**Preparação da primeira publicação pública do código-fonte.** Este repositório contém atualmente a documentação inicial. O código da aplicação, as instruções de instalação e os artefatos de release verificados ainda não foram publicados aqui.
+- **Backend, CLI e Runner (`cmd/`, `internal/`):** Go 1.27+ (binário estático único em produção, PostgreSQL e sandbox Python WASI via wazero).
+- **Interface Web (`web/`):** React 19, TypeScript, Vite 8 e Bun (assets estáticos pré-comprimidos servidos diretamente pelo servidor Go).
 
-## Direção do produto
+## Início rápido
 
-- Instalação local ou em servidor próprio.
-- Agentes conversacionais e fluxos configuráveis.
-- Provedores de modelos extensíveis e integrações MCP.
-- Integração nativa preferencial com o Plugável, preservando a liberdade de escolha de provedores.
-- Separação entre a aplicação aberta e serviços hospedados opcionais.
+### Requisitos
 
-Esses são objetivos do projeto, não uma declaração de disponibilidade atual de todas as funcionalidades.
+- Go `1.27.4+`
+- [Bun](https://bun.sh) `1.4+`
+- PostgreSQL
 
-O projeto público utiliza a licença [Apache 2.0](LICENSE). Serviços externos podem possuir termos e preços próprios.
+### Build
+
+```bash
+# Build do frontend
+cd web && bun install --frozen-lockfile && bun run build && cd ..
+
+# Build do servidor, CLI e runner
+go build -o bin/agentbot ./cmd/bot
+go build -o bin/agentbot-cli ./cmd/ciatto-cli
+go build -o bin/agentbot-runner ./cmd/ciatto-runner
+```
+
+### Configuração e execução
+
+Use `.env.example` como base, configure sua `DATABASE_URL` e uma chave `CIATTO_BOT_ENCRYPTION_KEY` (32 bytes em base64) e valide a configuração antes de iniciar:
+
+```bash
+./bin/agentbot --print-schema
+./bin/agentbot --check-config
+./scripts/run-local.sh
+```
+
+Consulte [docs/agentbot-standalone.md](docs/agentbot-standalone.md) para detalhes de modo local, inicialização limpa de banco (`--init-empty-local-db`), configuração opcional de gateway de IA/OIDC e integração com o Plugável.
+
+## Docker
+
+```bash
+docker build -t openagentbot .
+```
+
+## Open source
+
+Licenciado sob a [Apache License 2.0](LICENSE). Serviços externos opcionais podem possuir termos e preços próprios.
 
 Desenvolvido pela [CIATTO](https://github.com/ciatto).
