@@ -1,0 +1,36 @@
+# Local credentials and configuration
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.kdbx
+secrets/
+credentials/
+
+# Local dependencies and build outputs
+node_modules/
+dist/
+build/
+.next/
+coverage/
+target/
+.venv/
+__pycache__/
+*.pyc
+
+# Local databases, dumps and logs
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.log
+
+# Editor and operating-system files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
