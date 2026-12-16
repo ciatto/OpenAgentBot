@@ -72,7 +72,12 @@ func (c *Client) GatewayStatus(ctx context.Context, token string) (json.RawMessa
 }
 
 func (c *Client) request(ctx context.Context,token,method,endpoint string,payload,dst any) error {
- if token=="" || strings.ContainsAny(token," \r\n\t") {return ErrNoCredential}
+ if endpoint == coreJWKS {
+  if token != "" || method != http.MethodGet || payload != nil {return ErrInvalidResponse}
+ } else {
+  if endpoint != modelsURL && endpoint != completionURL && endpoint != mcpURL {return ErrInvalidResponse}
+  if token=="" || strings.ContainsAny(token," \r\n\t") {return ErrNoCredential}
+ }
  var body io.Reader
  if payload!=nil {
   b,err:=json.Marshal(payload)
@@ -81,7 +86,7 @@ func (c *Client) request(ctx context.Context,token,method,endpoint string,payloa
  }
  req,err:=http.NewRequestWithContext(ctx,method,endpoint,body)
  if err!=nil {return errors.New("could not construct Plugavel request")}
- req.Header.Set("Authorization","Bearer "+token)
+ if token != "" {req.Header.Set("Authorization","Bearer "+token)}
  req.Header.Set("Accept","application/json")
  if payload!=nil {req.Header.Set("Content-Type","application/json")}
  resp,err:=c.http.Do(req)
