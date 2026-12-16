@@ -20,7 +20,7 @@ func validateStartupConfig(cfg config, metricsToken, autoMigrate string) error {
 	}
 	key, err := base64.StdEncoding.DecodeString(cfg.encryptionKey)
 	if err != nil || len(key) != 32 {
-		return errors.New("CIATTO_BOT_ENCRYPTION_KEY must be a base64 32-byte key")
+		return errors.New("AGENTBOT_ENCRYPTION_KEY must be a base64 32-byte key")
 	}
 	db, err := pgxpool.ParseConfig(cfg.databaseURL)
 	if err != nil {
@@ -35,7 +35,7 @@ func validateStartupConfig(cfg config, metricsToken, autoMigrate string) error {
 		return err
 	}
 	if metricsToken != "" && (len(metricsToken) < 32 || strings.ContainsAny(metricsToken, " \t\r\n\x00")) {
-		return errors.New("CIATTO_BOT_METRICS_TOKEN must be at least 32 characters without whitespace")
+		return errors.New("AGENTBOT_METRICS_TOKEN must be at least 32 characters without whitespace")
 	}
 	return nil
 }
