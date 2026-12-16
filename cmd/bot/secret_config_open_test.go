@@ -67,6 +67,27 @@ func TestOpenSecretConfig(t *testing.T) {
 	}
 }
 
+func TestAgentBotEnv(t *testing.T) {
+	for _, suffix := range []string{"MODE", "CLIENT_ID", "REDIRECT_URL", "DATA_DIR", "WORKER_CONCURRENCY"} {
+		t.Run(suffix, func(t *testing.T) {
+			oldKey, newKey := "CIATTO_BOT_"+suffix, "AGENTBOT_"+suffix
+			t.Setenv(oldKey, "")
+			t.Setenv(newKey, "")
+			if got := agentBotEnv(oldKey); got != "" {
+				t.Fatal("unset value must remain unset")
+			}
+			t.Setenv(oldKey, "legacy")
+			if got := agentBotEnv(oldKey); got != "legacy" {
+				t.Fatal("legacy fallback not preserved")
+			}
+			t.Setenv(newKey, " canonical ")
+			if got := agentBotEnv(oldKey); got != "canonical" {
+				t.Fatal("canonical value must take precedence")
+			}
+		})
+	}
+}
+
 func TestAgentBotSecretAliases(t *testing.T) {
 	for _, suffix := range []string{"ENCRYPTION_KEY", "CLIENT_SECRET", "AI_CLIENT_SECRET", "METRICS_TOKEN"} {
 		t.Run(suffix, func(t *testing.T) {
