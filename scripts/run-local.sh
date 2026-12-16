@@ -7,7 +7,7 @@ if [[ -z "${DATABASE_URL:-}" && -z "${DATABASE_URL_FILE:-}" ]]; then
   printf '%s\n' 'Configure DATABASE_URL or DATABASE_URL_FILE for an operator-owned PostgreSQL instance.' >&2
   exit 1
 fi
-if [[ -z "${CIATTO_BOT_ENCRYPTION_KEY:-}" && -z "${CIATTO_BOT_ENCRYPTION_KEY_FILE:-}" ]]; then
+if [[ -z "${AGENTBOT_ENCRYPTION_KEY:-}" && -z "${AGENTBOT_ENCRYPTION_KEY_FILE:-}" && -z "${CIATTO_BOT_ENCRYPTION_KEY:-}" && -z "${CIATTO_BOT_ENCRYPTION_KEY_FILE:-}" ]]; then
   printf '%s\n' 'Configure a private 32-byte base64 encryption key before starting AgentBot.' >&2
   exit 1
 fi
