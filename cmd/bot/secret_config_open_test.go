@@ -66,3 +66,42 @@ func TestOpenSecretConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestAgentBotSecretAliases(t *testing.T) {
+	for _, suffix := range []string{"ENCRYPTION_KEY", "CLIENT_SECRET", "AI_CLIENT_SECRET", "METRICS_TOKEN"} {
+		t.Run(suffix, func(t *testing.T) {
+			legacy, canonical := "CIATTO_BOT_"+suffix, "AGENTBOT_"+suffix
+			private := filepath.Join(t.TempDir(), "private")
+			if err := os.WriteFile(private, []byte("synthetic-value"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			for _, tc := range []struct {
+				name, oldValue, oldFile, newValue, newFile, want string
+				reject                                           bool
+			}{
+				{"unset", "", "", "", "", "", false},
+				{"legacy_direct", "synthetic-value", "", "", "", "synthetic-value", false},
+				{"legacy_file", "", private, "", "", "synthetic-value", false},
+				{"canonical_direct", "", "", "synthetic-value", "", "synthetic-value", false},
+				{"canonical_file", "", "", "", private, "synthetic-value", false},
+				{"mixed_direct", "synthetic-value", "", "synthetic-value", "", "", true},
+				{"mixed_file", "", private, "synthetic-value", "", "", true},
+				{"canonical_conflict", "", "", "synthetic-value", private, "", true},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					t.Setenv(legacy, tc.oldValue)
+					t.Setenv(legacy+"_FILE", tc.oldFile)
+					t.Setenv(canonical, tc.newValue)
+					t.Setenv(canonical+"_FILE", tc.newFile)
+					got, err := secretValue(legacy)
+					if (err != nil) != tc.reject || got != tc.want {
+						t.Fatalf("unexpected result: error=%v", err != nil)
+					}
+					if err != nil && (strings.Contains(err.Error(), "synthetic-value") || strings.Contains(err.Error(), private)) {
+						t.Fatal("error exposed private material")
+					}
+				})
+			}
+		})
+	}
+}
