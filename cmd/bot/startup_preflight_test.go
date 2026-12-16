@@ -10,7 +10,7 @@ import (
 )
 
 func TestOpenStartupPreflight(t *testing.T) {
-	for _, k := range []string{"PGSERVICE", "PGSERVICEFILE", "PGOPTIONS", "PGAPPNAME", "PGHOSTADDR", "CIATTO_BOT_DB_MAX_CONNS"} {
+	for _, k := range []string{"PGSERVICE", "PGSERVICEFILE", "PGOPTIONS", "PGAPPNAME", "PGHOSTADDR", "CIATTO_BOT_DB_MAX_CONNS", "AGENTBOT_DB_MAX_CONNS"} {
 		t.Setenv(k, "")
 	}
 	cfg := config{mode: "local", environment: "development", databaseURL: "postgresql://fixture:synthetic@127.0.0.1:5432/agentbot_local_fixture?sslmode=disable", encryptionKey: base64.StdEncoding.EncodeToString(make([]byte, 32)), dist: t.TempDir()}
