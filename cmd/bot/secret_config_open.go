@@ -12,6 +12,20 @@ const maxSecretConfigBytes = 64 << 10
 // secretValue reads one operator-supplied value. An absent value remains unset;
 // no credentials are generated, retrieved from a service, or logged here.
 func secretValue(key string) (string, error) {
+	// Prefer the AgentBot brand for product-specific settings while retaining
+	// legacy names for existing deployments. Never select between two values.
+	if strings.HasPrefix(key, "CIATTO_BOT_") {
+		canonical := "AGENTBOT_" + strings.TrimPrefix(key, "CIATTO_BOT_")
+		configured := func(name string) bool {
+			return strings.TrimSpace(os.Getenv(name)) != "" || strings.TrimSpace(os.Getenv(name+"_FILE")) != ""
+		}
+		if configured(canonical) {
+			if configured(key) {
+				return "", fmt.Errorf("%s: configure only one of the canonical or legacy names", canonical)
+			}
+			key = canonical
+		}
+	}
 	direct := strings.TrimSpace(os.Getenv(key))
 	path := strings.TrimSpace(os.Getenv(key + "_FILE"))
 	fail := func(reason string) (string, error) {
