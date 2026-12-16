@@ -150,7 +150,7 @@ func consoleOIDCLoginHandler(cfg config, store sessionStore) http.HandlerFunc {
 	}
 }
 
-func consoleOIDCCallbackHandler(cfg config, store sessionStore) http.HandlerFunc {
+func consoleOIDCCallbackHandler(cfg config, store sessionStore, onboarding ...func(context.Context, humanIdentity) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !cfg.oidcEnabled() {
 			writeError(w, http.StatusServiceUnavailable, "OIDC_NOT_CONFIGURED", "Ciatto Account login is not configured.")
@@ -196,16 +196,27 @@ func consoleOIDCCallbackHandler(cfg config, store sessionStore) http.HandlerFunc
 			writeError(w, http.StatusUnauthorized, "OIDC_TOKEN_REJECTED", "Ciatto Account rejected the authentication exchange.")
 			return
 		}
-		// Since INC-CIATTO-AI-2026-10-26 the AI Gateway accepts only service
-		// tokens, so Core itself confirms the human. Signing in grants no
-		// workspace: access comes only from an active membership.
-		if _, err := verifyHumanToken(r.Context(), cfg, human.AccessToken); err != nil {
+		// Core confirms the human independently of the AI Gateway.
+		identity, err := verifyHumanToken(r.Context(), cfg, human.AccessToken)
+		if err != nil {
 			if errors.Is(err, errCoreUnavailable) {
 				writeError(w, http.StatusServiceUnavailable, "CORE_AUTH_UNAVAILABLE", "Ciatto Account está temporariamente indisponível.")
 				return
 			}
 			writeError(w, http.StatusForbidden, "OIDC_ACCESS_DENIED", "A Ciatto Account não confirmou esta sessão.")
 			return
+		}
+		// Provision only from this verified, state-bound web login and never
+		// from background authorization, mobile handoff, or a tenant hint.
+		if !state.Mobile && state.TenantID == "" && len(onboarding) > 0 {
+			if err := onboarding[0](r.Context(), identity); err != nil {
+				if errors.Is(err, errWorkspaceAccess) {
+					writeError(w, http.StatusForbidden, "WORKSPACE_ACCESS_REQUIRED", "Confirme o e-mail da sua Conta Ciatto ou use um convite ativo para acessar o AgentBot.")
+					return
+				}
+				writeError(w, http.StatusServiceUnavailable, "WORKSPACE_SETUP_UNAVAILABLE", "Não foi possível preparar seu workspace. Tente entrar novamente.")
+				return
+			}
 		}
 		id, ttl, err := createOIDCSessionForTenant(r.Context(), store, human.AccessToken, human.RefreshToken, human.ExpiresIn, state.TenantID, true)
 		if err != nil {

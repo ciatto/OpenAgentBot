@@ -156,7 +156,11 @@ func main() {
 	registerLiveness(mux, cfg.mode)
 	mux.HandleFunc("GET /health/ready", runtimeReadinessHandler(cfg, db.pool.Ping, app.runtimeSchemaReady, pythonSandboxStatus))
 	mux.HandleFunc("GET /api/auth/login", consoleOIDCLoginHandler(cfg, sessions))
-	mux.HandleFunc("GET /api/auth/callback", consoleOIDCCallbackHandler(cfg, sessions))
+	if publicCloudSignup(cfg, agentBotEnv("AGENTBOT_PUBLIC_SIGNUP")) {
+		mux.HandleFunc("GET /api/auth/callback", consoleOIDCCallbackHandler(cfg, sessions, app.onboardPublicWorkspace))
+	} else {
+		mux.HandleFunc("GET /api/auth/callback", consoleOIDCCallbackHandler(cfg, sessions))
+	}
 	mux.HandleFunc("GET /api/auth/session", consoleSessionContextHandler(cfg, sessions))
 	mux.HandleFunc("POST /api/auth/logout", consoleAuthLogoutHandler(sessions))
 	mux.HandleFunc("GET /oauth/client-metadata.json", pluginClientMetadataHTTP(cfg))
