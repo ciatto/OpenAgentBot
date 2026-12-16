@@ -11,7 +11,7 @@ This document describes the proposed standalone configuration. It is not evidenc
 
 ## Local mode
 
-Configure the variables in .env.example through your service manager or shell. Do not commit values. DATABASE_URL and CIATTO_BOT_ENCRYPTION_KEY accept a private *_FILE instead of a direct value, not both. On Unix, file permissions must prohibit group and other access. This file reader deliberately rejects symbolic links.
+Configure the variables in .env.example through your service manager or shell. Do not commit values. DATABASE_URL and AGENTBOT_ENCRYPTION_KEY accept a private *_FILE instead of a direct value, not both. AGENTBOT_CLIENT_SECRET, AGENTBOT_AI_CLIENT_SECRET and AGENTBOT_METRICS_TOKEN are the canonical product-specific secret names; their previous CIATTO_BOT_ equivalents remain compatible, but do not configure both names for the same setting. On Unix, file permissions must prohibit group and other access. This file reader deliberately rejects symbolic links.
 
 The default listener is 127.0.0.1:3100 and the default data directory is ~/.agentbot. Existing CIATTO Bot data is not migrated automatically. Local and hybrid modes require a loopback IP listener; the local operator sign-in is intended only for direct loopback requests. Do not expose it through a reverse proxy, tunnel, container port forwarding, or another network service. Local mode is not multi-user authentication.
 
