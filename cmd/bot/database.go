@@ -210,10 +210,10 @@ func requireVerifiedDatabaseTLS(c *pgx.ConnConfig) error {
 // This is a per-process pool ceiling, never a change to the database quota.
 func configureDatabasePool(c *pgxpool.Config) error {
 	maxConns := 4
-	if raw := strings.TrimSpace(os.Getenv("CIATTO_BOT_DB_MAX_CONNS")); raw != "" {
+	if raw := agentBotEnv("CIATTO_BOT_DB_MAX_CONNS"); raw != "" {
 		value, err := strconv.Atoi(raw)
 		if err != nil || value < 2 || value > 32 {
-			return errors.New("CIATTO_BOT_DB_MAX_CONNS must be an integer between 2 and 32")
+			return errors.New("AGENTBOT_DB_MAX_CONNS must be an integer between 2 and 32")
 		}
 		maxConns = value
 	}
