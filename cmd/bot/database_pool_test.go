@@ -13,6 +13,7 @@ import (
 )
 
 func TestDatabasePoolLeavesRollingHeadroomAndReleasesIdle(t *testing.T) {
+	t.Setenv("AGENTBOT_DB_MAX_CONNS", "")
 	t.Setenv("CIATTO_BOT_DB_MAX_CONNS", "")
 	c, err := pgxpool.ParseConfig("postgresql://db.example.test/lab?pool_max_conns=12&pool_min_conns=10")
 	if err != nil {
@@ -34,10 +35,19 @@ func TestDatabasePoolLeavesRollingHeadroomAndReleasesIdle(t *testing.T) {
 	if err = configureDatabasePool(c); err != nil || c.MaxConns != 6 {
 		t.Fatalf("explicit ceiling: %d %v", c.MaxConns, err)
 	}
+	t.Setenv("AGENTBOT_DB_MAX_CONNS", "7")
+	if err = configureDatabasePool(c); err != nil || c.MaxConns != 7 {
+		t.Fatalf("AgentBot setting must take precedence: %d %v", c.MaxConns, err)
+	}
+	t.Setenv("AGENTBOT_DB_MAX_CONNS", "invalid")
+	if err = configureDatabasePool(c); err == nil {
+		t.Fatal("invalid canonical AgentBot pool setting accepted")
+	}
 }
 
 func TestTwoRollingPoolsFitRealPostgresRoleQuota(t *testing.T) {
 	a := testDB(t)
+	t.Setenv("AGENTBOT_DB_MAX_CONNS", "")
 	t.Setenv("CIATTO_BOT_DB_MAX_CONNS", "")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
