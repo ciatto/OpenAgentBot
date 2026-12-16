@@ -36,13 +36,13 @@ func (c config) oidcEnabled() bool {
 	return c.coreIssuer != "" && c.coreClientID != "" && c.coreClientSecret != "" && c.coreRedirectURL != ""
 }
 func envOr(k, d string) string {
-	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+	if v := agentBotEnv(k); v != "" {
 		return v
 	}
 	return d
 }
 func boundedEnvInt(key string, fallback, min, max int) int {
-	v, err := strconv.Atoi(strings.TrimSpace(os.Getenv(key)))
+	v, err := strconv.Atoi(agentBotEnv(key))
 	if err != nil || v < min || v > max {
 		return fallback
 	}
@@ -79,24 +79,24 @@ func main() {
 		}
 		secrets[key] = value
 	}
-	cfg := config{addr: envOr("PORT", "3100"), dist: envOr("WEB_DIST", "web/dist"), gatewayURL: strings.TrimSpace(os.Getenv("CIATTO_AI_URL")), databaseURL: secrets["DATABASE_URL"], encryptionKey: secrets["CIATTO_BOT_ENCRYPTION_KEY"], environment: envOr("ENVIRONMENT", "development"), coreIssuer: strings.TrimSpace(os.Getenv("CIATTO_CORE_ISSUER")), coreClientID: os.Getenv("CIATTO_BOT_CLIENT_ID"), coreClientSecret: secrets["CIATTO_BOT_CLIENT_SECRET"], coreRedirectURL: strings.TrimSpace(os.Getenv("CIATTO_BOT_REDIRECT_URL")), coreScopes: "openid profile email offline_access"}
+	cfg := config{addr: envOr("PORT", "3100"), dist: envOr("WEB_DIST", "web/dist"), gatewayURL: strings.TrimSpace(os.Getenv("CIATTO_AI_URL")), databaseURL: secrets["DATABASE_URL"], encryptionKey: secrets["CIATTO_BOT_ENCRYPTION_KEY"], environment: envOr("ENVIRONMENT", "development"), coreIssuer: strings.TrimSpace(os.Getenv("CIATTO_CORE_ISSUER")), coreClientID: agentBotEnv("CIATTO_BOT_CLIENT_ID"), coreClientSecret: secrets["CIATTO_BOT_CLIENT_SECRET"], coreRedirectURL: strings.TrimSpace(agentBotEnv("CIATTO_BOT_REDIRECT_URL")), coreScopes: "openid profile email offline_access"}
 	// Human sign-in proves identity only; AI calls use a separate Core service
 	// client (client_credentials, ai:generate) bound to the gateway audience.
 	cfg.aiIssuer = strings.TrimSpace(os.Getenv("AGENTBOT_AI_ISSUER"))
-	cfg.aiClientID = strings.TrimSpace(os.Getenv("CIATTO_BOT_AI_CLIENT_ID"))
+	cfg.aiClientID = strings.TrimSpace(agentBotEnv("CIATTO_BOT_AI_CLIENT_ID"))
 	cfg.aiClientSecret = secrets["CIATTO_BOT_AI_CLIENT_SECRET"]
 	cfg.aiAudience = strings.TrimSpace(os.Getenv("CIATTO_AI_AUDIENCE"))
-	cfg.knowledgeEmbeddingModel = strings.TrimSpace(os.Getenv("CIATTO_BOT_KNOWLEDGE_EMBEDDING_MODEL"))
+	cfg.knowledgeEmbeddingModel = strings.TrimSpace(agentBotEnv("CIATTO_BOT_KNOWLEDGE_EMBEDDING_MODEL"))
 	cfg.knowledgeEmbeddingRevision = strings.TrimSpace(os.Getenv("AGENTBOT_EMBEDDING_REVISION"))
 	cfg.workerConcurrency = boundedEnvInt("CIATTO_BOT_WORKER_CONCURRENCY", 2, 1, 16)
 	cfg.workspaceConcurrency = boundedEnvInt("CIATTO_BOT_WORKSPACE_CONCURRENCY", 2, 1, 8)
-	runtime, err := installconfig.Resolve(os.Getenv("CIATTO_BOT_MODE"), cfg.environment, cfg.addr, cfg.oidcEnabled())
+	runtime, err := installconfig.Resolve(agentBotEnv("CIATTO_BOT_MODE"), cfg.environment, cfg.addr, cfg.oidcEnabled())
 	if err != nil {
 		panic(err)
 	}
 	cfg.mode, cfg.addr, cfg.environment = runtime.Mode, runtime.Address, runtime.Environment
-	cfg.pluginOAuthClientID = strings.TrimSpace(os.Getenv("CIATTO_BOT_PLUGIN_OAUTH_CLIENT_ID"))
-	cfg.pluginOAuthRedirectURL = strings.TrimSpace(os.Getenv("CIATTO_BOT_PLUGIN_OAUTH_REDIRECT_URL"))
+	cfg.pluginOAuthClientID = strings.TrimSpace(agentBotEnv("CIATTO_BOT_PLUGIN_OAUTH_CLIENT_ID"))
+	cfg.pluginOAuthRedirectURL = strings.TrimSpace(agentBotEnv("CIATTO_BOT_PLUGIN_OAUTH_REDIRECT_URL"))
 	cfg.dataDir = envOr("CIATTO_BOT_DATA_DIR", defaultDataDir())
 	metricsToken := secrets["CIATTO_BOT_METRICS_TOKEN"]
 	if err := validateStartupConfig(cfg, metricsToken, envOr("AUTO_MIGRATE", "false")); err != nil {
@@ -148,7 +148,7 @@ func main() {
 	}
 	warmPythonSandbox()
 	if cfg.aiClientSecret == "" && cfg.mode == "cloud" {
-		fmt.Println("Ciatto Bot AI service credential missing; sign-in works but bot replies stay unavailable until CIATTO_BOT_AI_CLIENT_SECRET is provisioned")
+		fmt.Println("AgentBot managed AI is not configured; connect a user-provided provider and runner to execute agents.")
 	}
 	mux := http.NewServeMux()
 	metrics := newProcessMetrics()
