@@ -9,6 +9,18 @@ import (
 
 const maxSecretConfigBytes = 64 << 10
 
+// agentBotEnv resolves non-secret settings using the public product name.
+// Preserve legacy configuration when no canonical value is supplied.
+func agentBotEnv(key string) string {
+	if strings.HasPrefix(key, "CIATTO_BOT_") {
+		canonical := "AGENTBOT_" + strings.TrimPrefix(key, "CIATTO_BOT_")
+		if value := strings.TrimSpace(os.Getenv(canonical)); value != "" {
+			return value
+		}
+	}
+	return strings.TrimSpace(os.Getenv(key))
+}
+
 // secretValue reads one operator-supplied value. An absent value remains unset;
 // no credentials are generated, retrieved from a service, or logged here.
 func secretValue(key string) (string, error) {
