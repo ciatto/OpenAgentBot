@@ -9,9 +9,7 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"errors"
-	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
