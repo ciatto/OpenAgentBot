@@ -13,14 +13,14 @@ if [[ -z "${AGENTBOT_ENCRYPTION_KEY:-}" && -z "${AGENTBOT_ENCRYPTION_KEY_FILE:-}
 fi
 export PORT="${PORT:-127.0.0.1:3100}"
 export ENVIRONMENT="${ENVIRONMENT:-development}"
-export CIATTO_BOT_MODE=local
+export AGENTBOT_MODE=local
 if [[ "${AUTO_MIGRATE:-false}" != "false" ]]; then
   printf '%s\n' 'Automatic runtime schema migration is disabled. Initialize a dedicated database separately.' >&2
   exit 1
 fi
 export AUTO_MIGRATE=false
-export CIATTO_BOT_DATA_DIR="${CIATTO_BOT_DATA_DIR:-$HOME/.agentbot}"
-binary="${AGENTBOT_BINARY:-$CIATTO_BOT_DATA_DIR/bin/agentbot}"
+export AGENTBOT_DATA_DIR="${AGENTBOT_DATA_DIR:-${CIATTO_BOT_DATA_DIR:-$HOME/.agentbot}}"
+binary="${AGENTBOT_BINARY:-$AGENTBOT_DATA_DIR/bin/agentbot}"
 if [[ ! -x "$binary" ]]; then
   printf '%s\n' 'AgentBot binary is missing. Build it explicitly before starting.' >&2
   exit 1
