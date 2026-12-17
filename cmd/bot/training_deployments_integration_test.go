@@ -12,9 +12,9 @@ import (
 	"github.com/ciatto/OpenAgentBot/internal/runner"
 )
 
-func attachTrainingServeFixture(t *testing.T, hub *runnerHub, runnerID string) {
+func attachTrainingServeFixture(t *testing.T, hub *runnerHub, workspace, runnerID string) {
 	t.Helper()
-	conn := &runnerStreamConn{runnerID: runnerID, jobs: make(chan runner.JobAssignment, 4)}
+	conn := &runnerStreamConn{workspace: workspace, runnerID: runnerID, jobs: make(chan runner.JobAssignment, 4)}
 	hub.mu.Lock()
 	hub.streams[runnerID] = conn
 	hub.mu.Unlock()
@@ -96,7 +96,7 @@ func TestTrainingPromotionAndRollbackPreserveBotBinding(t *testing.T) {
 	if _, err = f.a.db.pool.Exec(ctx, "UPDATE bot_training_jobs SET evaluation=$3 WHERE workspace_id=$1 AND id=$2", f.ws, job.ID, e); err != nil {
 		t.Fatal(err)
 	}
-	attachTrainingServeFixture(t, f.a.runners, runnerID)
+	attachTrainingServeFixture(t, f.a.runners, f.ws, runnerID)
 
 	before, err := f.a.workspaceBot(ctx, f.ws, f.bot.ID)
 	if err != nil {

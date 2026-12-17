@@ -1,14 +1,18 @@
 -- OpenAgentBot only. Run with psql -X -f scripts/migrate-nano.psql using
 -- a reviewed service (verify-full for remote connections), never runtime credentials.
 -- Required -v expected_db=... -v expected_owner=... -v runtime_role=...
+-- Also require independently inventoried expected_cluster (pg_control_system system_identifier),
+-- expected_db_oid (pg_database.oid) and expected_endpoint (server IP:port, or unix).
+-- Never derive the expected values from the connection being checked. Physical clones
+-- can share identifiers. Use the reviewed host and CA even when the identifiers match.
 -- Default rehearsal takes DDL locks then rolls back. Add -v apply=on to commit.
 -- Example for a disposable PostgreSQL 19 clone of the pre-Nano schema:
 -- PGSERVICE=local_fixture psql -X -v expected_db=agent_test -v expected_owner=migrator \
+--   -v expected_cluster="$CLUSTER_ID" -v expected_db_oid="$DB_OID" -v expected_endpoint=unix \
 --   -v runtime_role=runtime -f scripts/migrate-nano.psql
 -- Verify no Nano objects persist, repeat twice with -v apply=on and expect one
 -- ledger entry. Changing expected_db must fail before DDL. In that clone,
 -- revoke sequence USAGE from runtime and check that a rerun fails closed.
--- Pin the service host separately. Database and login names are not unique across clusters.
 -- Stop on mismatch. Never adopt untracked tables or erase history on rollback.
 -- To roll back the feature restore previous binaries and preserve keys and rows.
 \set ON_ERROR_STOP on
@@ -19,8 +23,11 @@
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '30s';
-SET LOCAL search_path = pg_catalog, public;
-SELECT set_config('nano.db', :'expected_db', true) AS db,
+SET LOCAL search_path = pg_catalog, public, pg_temp;
+SELECT set_config('nano.cluster', :'expected_cluster', true) AS cluster_id,
+       set_config('nano.oid', :'expected_db_oid', true) AS db_oid,
+       set_config('nano.endpoint', :'expected_endpoint', true) AS endpoint,
+       set_config('nano.db', :'expected_db', true) AS db,
        set_config('nano.owner', :'expected_owner', true) AS owner,
        set_config('nano.app', :'runtime_role', true) AS app \gset nano_
 DO $migration$
@@ -61,6 +68,17 @@ BEGIN
     OR current_setting('server_version_num')::int / 10000 <> 19
     OR encode(sha256(convert_to(ddl,'UTF8')),'hex') <> digest THEN
    RAISE EXCEPTION 'Unexpected database, login, server or Nano SQL digest';
+ END IF;
+ -- Fail closed when PostgreSQL withholds control metadata. Do not elevate this role.
+ IF (SELECT system_identifier::text FROM pg_catalog.pg_control_system())
+       IS DISTINCT FROM current_setting('nano.cluster')
+    OR (SELECT oid::text FROM pg_catalog.pg_database WHERE datname=current_database())
+       IS DISTINCT FROM current_setting('nano.oid')
+    OR coalesce(host(inet_server_addr()) || ':' || inet_server_port(), 'unix')
+       IS DISTINCT FROM current_setting('nano.endpoint')
+    OR (inet_server_addr() IS NOT NULL AND NOT EXISTS (
+       SELECT FROM pg_catalog.pg_stat_ssl WHERE pid=pg_backend_pid() AND ssl)) THEN
+   RAISE EXCEPTION 'Unexpected PostgreSQL cluster, database identity, endpoint or transport';
  END IF;
  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname::text=app AND rolcanlogin)
     OR EXISTS (SELECT FROM pg_roles WHERE rolname::text IN (app,current_user::text)
@@ -104,7 +122,7 @@ BEGIN
    EXECUTE 'SET LOCAL search_path = public, pg_temp';
    -- An object created concurrently must abort the transaction.
    EXECUTE replace(ddl,'IF NOT EXISTS ','');
-   SET LOCAL search_path = pg_catalog, public;
+   SET LOCAL search_path = pg_catalog, public, pg_temp;
    REVOKE ALL ON public.bot_nano_jobs, public.bot_nano_versions FROM PUBLIC;
    REVOKE ALL ON SEQUENCE public.bot_nano_versions_revision_seq FROM PUBLIC;
    EXECUTE format('GRANT SELECT, INSERT, UPDATE ON public.bot_nano_jobs TO %I',app);

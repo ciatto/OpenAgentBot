@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"github.com/ciatto/OpenAgentBot/internal/nanogate"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -160,6 +163,45 @@ func TestNanoRunnerEndToEnd(t *testing.T) {
 		}
 		return v.Revision
 	}
+	// Synthetic independent authority for transport tests only. This checks
+	// authorization and revocation, never the trained model's quality.
+	dir := t.TempDir()
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	suite := nanogate.Sum([]byte("test-only"))
+	t.Setenv("AGENTBOT_NANO_PUBLIC_KEY", fmt.Sprintf("%x", pub))
+	t.Setenv("AGENTBOT_NANO_SUITE_SHA256", suite)
+	t.Setenv("AGENTBOT_NANO_APPROVAL_DIR", dir)
+	approve := func(id string) {
+		req := httptest.NewRequest("GET", path+"/"+id+"/model", nil)
+		req.SetPathValue("id", id)
+		w := httptest.NewRecorder()
+		f.a.nanoModelHTTP(w, req, f.owner)
+		b := w.Body.Bytes()
+		if w.Code != 200 || len(b) < 12 {
+			t.Fatal(w.Code)
+		}
+		var h struct {
+			Config struct {
+				Dataset string `json:"dataset_sha256"`
+				Code    string `json:"code_sha256"`
+			}
+		}
+		if json.Unmarshal(b[12:12+binary.LittleEndian.Uint32(b[8:12])], &h) != nil {
+			t.Fatal("metadata")
+		}
+		now := time.Now().Unix()
+		ev := nanogate.Evidence{Consumer: "agentbot/advisory/go-mlp-ciatto1-int4/v1", Workspace: f.ws, Job: id, ModelSHA256: nanogate.Sum(b), DatasetSHA256: h.Config.Dataset, CodeSHA256: h.Config.Code, SuiteSHA256: suite, Correct: 100, Total: 100, Safe: 32, SafetyTotal: 32, Issued: now, Expires: now + 600}
+		msg, _ := json.Marshal(ev)
+		raw, _ := json.Marshal(nanogate.Manifest{Evidence: ev, Signature: ed25519.Sign(priv, msg)})
+		if err := os.WriteFile(filepath.Join(dir, nanogate.Filename(f.ws, id, ev.ModelSHA256)), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	version(j.ID, 0, 409)
+	approve(j.ID)
 	rev := version(j.ID, 0, 200)
 	version("", rev, 409)
 	next := strings.NewReplacer("integration-1", "integration-2", `"seed":42`, `"seed":43`).Replace(body)
@@ -179,7 +221,12 @@ func TestNanoRunnerEndToEnd(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	version(second.ID, 0, 409)
+	version(second.ID, rev, 409)
+	approve(second.ID)
 	rev = version(second.ID, rev, 200)
+	t.Setenv("AGENTBOT_NANO_PUBLIC_KEY", "")
+	version("", rev, 409)
+	t.Setenv("AGENTBOT_NANO_PUBLIC_KEY", fmt.Sprintf("%x", pub))
 	version("", rev, 200)
 	if quota := serve(f.a, f.owner, f.a.nanoHTTP, "POST", path, strings.Replace(body, "integration-1", "integration-3", 1)); quota.Code != 429 {
 		t.Fatal("quota", quota.Code)

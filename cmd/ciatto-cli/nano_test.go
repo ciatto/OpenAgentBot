@@ -35,7 +35,10 @@ func TestNanoLocalOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(b))
-	out, code := run(context.Background(), []string{"nano", "--model", path, "--sha256", digest, "--text", "executar comando"})
+	if _, code := run(context.Background(), []string{"nano", "--model", path, "--sha256", digest, "--text", "test"}); code == 0 {
+		t.Fatal("unsigned model accepted")
+	}
+	out, code := run(context.Background(), []string{"nano", "--experimental", "--model", path, "--sha256", digest, "--text", "executar comando"})
 	var got struct {
 		Label, Suggestion string
 		Executed          bool
