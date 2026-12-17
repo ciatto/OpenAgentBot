@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 type Json = Record<string, unknown>;
 
 export interface CatalogTool {
@@ -423,6 +425,7 @@ export interface DirectoryOptions {
 export class ToolDirectory {
   readonly tools: readonly CatalogTool[];
   private readonly index = new Map<string, CatalogTool>();
+  private lastCompaction?: { version: string; text: string };
   private readonly ranker: ToolRanker;
   private readonly withheld: ReadonlySet<string>;
   private readonly check: DirectoryOptions["check"];
@@ -522,9 +525,15 @@ export class ToolDirectory {
     };
     const whole = JSON.stringify(definition);
     if (byteLength(whole) <= DESCRIBE_BYTES) return guidance(whole);
+    const version = createHash("sha256").update(whole).digest("hex");
+    if (this.lastCompaction?.version === version) return guidance(this.lastCompaction.text);
+    const remember = (text: string) => {
+      this.lastCompaction = { version, text };
+      return guidance(text);
+    };
     for (const step of COMPACTIONS) {
       const compacted = JSON.stringify({ ...definition, inputSchema: withoutKeywords(definition.inputSchema, step.keywords, step.depth), compacted: step.note });
-      if (byteLength(compacted) <= DESCRIBE_BYTES) return guidance(compacted);
+      if (byteLength(compacted) <= DESCRIBE_BYTES) return remember(compacted);
     }
     const fields = schemaFields(definition.inputSchema);
     const outline = (kept: number) => JSON.stringify({
@@ -536,7 +545,7 @@ export class ToolDirectory {
     });
     let kept = fields.length;
     while (kept > 0 && byteLength(outline(kept)) > DESCRIBE_BYTES) kept = Math.floor(kept * 0.9);
-    return guidance(outline(kept));
+    return remember(outline(kept));
   }
 
   call(args: unknown): { name: string; arguments: Json } | { answer: DirectoryResult } {
