@@ -229,10 +229,11 @@ func TestStaticEntryPreloadsOnlyExistingLocalAssets(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, body := range map[string]string{
-		"index.html":              `<script src="/assets/index-123abc.js"></script><link href="/assets/index-456def.css"><link href="/assets/index-000000.css"><script src="https://other.invalid/assets/index-123abc.js"></script>`,
-		"assets/index-123abc.js":  "script",
-		"assets/index-456def.css": "style",
-		"openapi.json":            "{}",
+		"index.html":               `<script src="/assets/index-123abc.js"></script><script src="/assets/index-JPMWJ2P7.js"></script><link href="/assets/index-456def.css"><link href="/assets/index-000000.css"><script src="https://other.invalid/assets/index-123abc.js"></script>`,
+		"assets/index-123abc.js":   "script",
+		"assets/index-JPMWJ2P7.js": "native script",
+		"assets/index-456def.css":  "style",
+		"openapi.json":             "{}",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
 			t.Fatal(err)
@@ -243,7 +244,7 @@ func TestStaticEntryPreloadsOnlyExistingLocalAssets(t *testing.T) {
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
 	links := strings.Join(w.Header().Values("Link"), ",")
 	if w.Code != 200 || !strings.Contains(links, "</assets/index-123abc.js>; rel=modulepreload") ||
-		!strings.Contains(links, "</assets/index-456def.css>; rel=preload") || !strings.Contains(links, "</openapi.json>; rel=service-desc") ||
+		!strings.Contains(links, "</assets/index-JPMWJ2P7.js>; rel=modulepreload") || !strings.Contains(links, "</assets/index-456def.css>; rel=preload") || !strings.Contains(links, "</openapi.json>; rel=service-desc") ||
 		strings.Contains(links, "000000") || strings.Contains(links, "other.invalid") {
 		t.Fatalf("unexpected links %q", links)
 	}

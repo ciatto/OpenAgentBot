@@ -66,11 +66,11 @@ func encodingQuality(header, encoding string) float64 {
 }
 
 // Only fingerprinted build assets are immutable; mutable assets must revalidate.
-var fingerprintedAsset = regexp.MustCompile(`-[0-9a-f]{6,}\.[a-zA-Z0-9]+$`)
+var fingerprintedAsset = regexp.MustCompile(`-(?:[0-9a-f]{6,}|[A-Z2-7]{8})\.[a-zA-Z0-9]+$`)
 
-// Resolve critical assets once from the generated Vite entrypoint. Only
+// Resolve critical assets once from the generated SPA entrypoint. Only
 // local fingerprinted entry resources are eligible for preload.
-var entryAsset = regexp.MustCompile(`(?:src|href)="(/assets/index-[0-9a-f]+[.](?:css|js))"`)
+var entryAsset = regexp.MustCompile(`(?:src|href)="(/assets/index-(?:[0-9a-f]{6,}|[A-Z2-7]{8})[.](?:css|js))"`)
 
 func staticEntryLinks(dist string) []string {
 	html, err := os.ReadFile(filepath.Join(dist, "index.html"))
