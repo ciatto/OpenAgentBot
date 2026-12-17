@@ -88,7 +88,7 @@ func (a *application) unifiedStatusHTTP(w http.ResponseWriter,r *http.Request,wh
    var link unifiedLink
    if json.Unmarshal([]byte(raw),&link)==nil && link.Subject==who.subject {
     s,code,err:=readUnifiedStatus(r.Context(),link.Token)
-    if code==401 {reason="disconnected"}
+    if code==401 {reason="upstream_unverified"}
     if err==nil && s.Subject==link.Subject && s.Organization==link.Organization {reason="connected";connected=true}
    }
   }
@@ -110,6 +110,9 @@ func (a *application) unifiedStartHTTP(w http.ResponseWriter,r *http.Request,who
  if e!=nil {fail(503,"PLUGAVEL_STORAGE_FAILED");return}; if !ok {fail(409,"PLUGAVEL_PENDING");return}
  committed:=false
  defer func(){if !committed {ctx,cancel:=context.WithTimeout(context.WithoutCancel(r.Context()),2*time.Second);defer cancel();_,_=a.db.ReleaseFence(ctx,fk,fence)}}()
+ if _,e=a.db.Get(r.Context(),unifiedLinkKey(who.workspace)); !errors.Is(e,errSessionNotFound) {
+  if e==nil {fail(409,"PLUGAVEL_DISCONNECT_FIRST")} else {fail(503,"PLUGAVEL_STORAGE_FAILED")};return
+ }
  state,e1:=randomURLSafe(32); nonce,e2:=randomURLSafe(32); verifier,e3:=randomURLSafe(48)
  if e1!=nil || e2!=nil || e3!=nil {fail(503,"PLUGAVEL_STATE_FAILED");return}
  payload,_:=json.Marshal(map[string]any{
