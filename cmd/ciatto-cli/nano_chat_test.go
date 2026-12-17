@@ -33,6 +33,9 @@ func TestNanoChatJourneys(t *testing.T) {
 			if json.Unmarshal(result.Result, &turn) != nil || turn.Executed || turn.Manifest == nil || turn.Session.Profile != tc.profile || turn.Session.Segment != tc.sector || turn.Session.Goal != tc.goal {
 				t.Fatal(string(result.Result))
 			}
+			if turn.Setup == nil || turn.Setup.Nickname != "nano_"+tc.goal || turn.Setup.Enabled || turn.Setup.Workflow.TriggerKind != "manual" || turn.Setup.Autonomy != "supervised" {
+				t.Fatal("unexpected workflow draft")
+			}
 			b, _ := json.Marshal(turn.Manifest)
 			m, h, err := parseTeamManifest(b)
 			if err != nil || h != turn.SHA {
