@@ -264,3 +264,13 @@ it("signs out immediately and keeps a later sign-in when revocation completes", 
   await signingOut;
   expect(await manager.accessToken("docs", resource)).toBe("replacement-access");
 });
+
+it("joins concurrent refusals of one grant before applying the refusal cooldown", async () => {
+  const first = manager.tokenRefused("docs", resource);
+  const request = await nextRequest();
+  const second = manager.tokenRefused("docs", resource);
+  reply(request, 200, { access_token: "fresh", refresh_token: "rotated", expires_in: 3600 });
+  expect(await Promise.all([first, second])).toEqual(["refreshed", "refreshed"]);
+  expect(events).toEqual(["refreshed"]);
+  expect(await manager.tokenRefused("docs", resource)).toBe("again");
+});
