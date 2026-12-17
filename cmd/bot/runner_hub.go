@@ -232,6 +232,10 @@ func (a *application) runnerJobsStreamHTTP(w http.ResponseWriter, r *http.Reques
 			}
 			flusher.Flush()
 		case job := <-conn.jobs:
+			// A Nano assignment can expire while the stream is backpressured.
+			if job.Kind == "nano_train" && !a.runners.nanoPending(conn, job) {
+				continue
+			}
 			raw, _ := json.Marshal(job)
 			if _, err := fmt.Fprintf(w, "event: job\ndata: %s\n\n", raw); err != nil {
 				return
@@ -239,6 +243,32 @@ func (a *application) runnerJobsStreamHTTP(w http.ResponseWriter, r *http.Reques
 			flusher.Flush()
 		}
 	}
+}
+
+func (h *runnerHub) nanoPending(conn *runnerStreamConn, job runner.JobAssignment) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	pending := h.jobs[job.JobID]
+	return pending != nil && h.streams[conn.runnerID] == conn && conn.workspace == job.WorkspaceID &&
+		pending.workspace == conn.workspace && pending.runnerID == conn.runnerID
+}
+
+// Scope all in-memory receipts before exposing events or removing a pending
+// job. MLX still reconciles durable receipts in applyTrainingRunnerBatch.
+func (h *runnerHub) receipt(auth runnerAuth, batch runner.JobEventBatch) (*runnerPendingJob, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	pending := h.jobs[batch.JobID]
+	if pending != nil && (pending.runnerID != auth.RunnerID || pending.workspace != auth.WorkspaceID) {
+		return nil, false
+	}
+	if strings.HasPrefix(batch.JobID, "nano_") && (pending == nil || !batch.Done) {
+		return nil, false
+	}
+	if batch.Done && pending != nil {
+		delete(h.jobs, batch.JobID)
+	}
+	return pending, true
 }
 
 func (a *application) runnerJobEventsHTTP(w http.ResponseWriter, r *http.Request) {
@@ -258,17 +288,11 @@ func (a *application) runnerJobEventsHTTP(w http.ResponseWriter, r *http.Request
 		batch.Error = "training result rejected"
 	}
 
-	a.runners.mu.Lock()
-	pending := a.runners.jobs[jobID]
-	if strings.HasPrefix(jobID, "nano_") && (pending == nil || pending.runnerID != auth.RunnerID || pending.workspace != auth.WorkspaceID || !batch.Done) {
-		a.runners.mu.Unlock()
+	pending, ok := a.runners.receipt(auth, batch)
+	if !ok {
 		writeError(w, http.StatusForbidden, "JOB_SCOPE", "Invalid job scope.")
 		return
 	}
-	if batch.Done && pending != nil {
-		delete(a.runners.jobs, jobID)
-	}
-	a.runners.mu.Unlock()
 
 	if pending != nil {
 		if len(batch.Events) > 0 && pending.onEvents != nil {
@@ -289,6 +313,9 @@ func (h *runnerHub) dispatch(ctx context.Context, runnerID string, job runner.Jo
 	if h == nil || strings.TrimSpace(runnerID) == "" {
 		return runner.JobEventBatch{}, errors.New("runner unavailable")
 	}
+	if err := ctx.Err(); err != nil {
+		return runner.JobEventBatch{}, err
+	}
 	if job.JobID == "" {
 		job.JobID = newID("job")
 	}
@@ -300,24 +327,43 @@ func (h *runnerHub) dispatch(ctx context.Context, runnerID string, job runner.Jo
 
 	h.mu.Lock()
 	conn := h.streams[runnerID]
-	if conn == nil || (job.Kind == "nano_train" && conn.workspace != job.WorkspaceID) {
+	if conn == nil || job.WorkspaceID == "" || conn.workspace != job.WorkspaceID || conn.runnerID != runnerID {
 		h.mu.Unlock()
 		return runner.JobEventBatch{}, errors.New("paired runner is offline")
+	}
+	if h.jobs[job.JobID] != nil {
+		h.mu.Unlock()
+		return runner.JobEventBatch{}, errors.New("runner job already pending")
 	}
 	h.jobs[job.JobID] = pending
 	h.mu.Unlock()
 
+	delivered := false
+	defer func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.jobs[job.JobID] != pending {
+			return
+		}
+		delete(h.jobs, job.JobID)
+		// Never block cleanup on an unavailable SSE client. The local
+		// deadline and database lease remain authoritative after disconnect.
+		if delivered && job.Kind == "nano_train" && ctx.Err() != nil {
+			current := h.streams[runnerID]
+			if current != nil && current.runnerID == runnerID && current.workspace == job.WorkspaceID {
+				select {
+				case current.jobs <- runner.JobAssignment{Kind: "training_cancel", JobID: newID("job"), WorkspaceID: job.WorkspaceID, Text: job.JobID}:
+				default:
+				}
+			}
+		}
+	}()
 	select {
 	case conn.jobs <- job:
+		delivered = true
 	case <-time.After(3 * time.Second):
-		h.mu.Lock()
-		delete(h.jobs, job.JobID)
-		h.mu.Unlock()
 		return runner.JobEventBatch{}, errors.New("runner queue full")
 	case <-ctx.Done():
-		h.mu.Lock()
-		delete(h.jobs, job.JobID)
-		h.mu.Unlock()
 		return runner.JobEventBatch{}, ctx.Err()
 	}
 
@@ -328,9 +374,6 @@ func (h *runnerHub) dispatch(ctx context.Context, runnerID string, job runner.Jo
 		}
 		return res, nil
 	case <-ctx.Done():
-		h.mu.Lock()
-		delete(h.jobs, job.JobID)
-		h.mu.Unlock()
 		return runner.JobEventBatch{}, ctx.Err()
 	}
 }
