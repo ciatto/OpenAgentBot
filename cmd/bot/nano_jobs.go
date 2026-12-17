@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ciatto/OpenAgentBot/internal/nanogate"
 	"github.com/ciatto/OpenAgentBot/internal/runner"
 	"github.com/jackc/pgx/v5"
 )
@@ -306,14 +307,22 @@ func (a *application) nanoVersionHTTP(w http.ResponseWriter, r *http.Request, wh
 		writeTrainingJobError(w, errConflict)
 		return
 	}
-	_, sha, e := a.verifiedNano(ctx, tx, who.workspace, id)
+	data, sha, e := a.verifiedNano(ctx, tx, who.workspace, id)
 	if e != nil {
 		writeTrainingJobError(w, e)
 		return
 	}
+	proof, err := nanogate.Verify(data, who.workspace, id)
+	if err != nil {
+		writeError(w, 409, "NANO_APPROVAL_REQUIRED", "Aprovação independente ausente ou inválida.")
+		return
+	}
 	e = tx.QueryRow(ctx, "INSERT INTO bot_nano_versions(workspace_id,job_id,action,created_by) VALUES($1,$2,$3,$4) RETURNING revision", who.workspace, id, action, who.subject).Scan(&rev)
 	if e == nil {
-		_, e = tx.Exec(ctx, "INSERT INTO bot_audit(workspace_id,actor_id,action,resource_id) VALUES($1,$2,$3,$4)", who.workspace, who.subject, "nano."+action, id)
+		_, e = tx.Exec(ctx, "INSERT INTO bot_audit(workspace_id,actor_id,action,resource_id,revision) VALUES($1,$2,$3,$4,$5)", who.workspace, who.subject, "nano."+action, id, rev)
+		if e == nil {
+			_, e = tx.Exec(ctx, "INSERT INTO bot_audit(workspace_id,actor_id,action,resource_id,revision) VALUES($1,$2,'nano.evidence',$3,$4)", who.workspace, who.subject, proof, rev)
+		}
 	}
 	if e == nil {
 		e = tx.Commit(ctx)
@@ -322,5 +331,5 @@ func (a *application) nanoVersionHTTP(w http.ResponseWriter, r *http.Request, wh
 		apiError(w, e)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"job_id": id, "revision": rev, "sha256": sha})
+	writeJSON(w, 200, map[string]any{"job_id": id, "revision": rev, "sha256": sha, "evidence_sha256": proof})
 }
