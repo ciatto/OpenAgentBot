@@ -490,8 +490,9 @@ export class McpOAuthManager {
     const record = this.store.get(name, url);
     if (!record || record.state !== "signed-in" || !record.tokens) return record?.state === "needs-sign-in" ? "ended" : "unknown";
     const renewed = this.renewedAfterRefusal.get(entry);
-    if (renewed !== undefined && Date.now() - renewed < REFUSED_RENEW_MS) return "again";
-    this.renewedAfterRefusal.set(entry, Date.now());
+    const cooling = renewed !== undefined && Date.now() - renewed < REFUSED_RENEW_MS;
+    if (cooling && !this.refreshing.has(JSON.stringify([name, record]))) return "again";
+    if (!cooling) this.renewedAfterRefusal.set(entry, Date.now());
     const { outcome } = await this.renew(name, record, true);
     return outcome === "refreshed" ? "refreshed" : outcome === "rejected" || outcome === "expired" ? "ended" : "unknown";
   }
