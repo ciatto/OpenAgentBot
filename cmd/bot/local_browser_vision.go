@@ -41,8 +41,8 @@ func (a *application) stageLocalBrowserVision(ctx context.Context, who actor, t 
 		return errors.New("local vision binding denied")
 	}
 	// Never trust identity restrictions supplied by the caller.
-	approved.Subject=who.subject
-	approved.Organization=organization
+	approved.Subject = who.subject
+	approved.Organization = organization
 	pairHash := hashRunnerToken(pairingToken)
 	binding := visionTaskBinding(who, t)
 	// Reconstruct live authority on registration AND immediately before
@@ -57,7 +57,7 @@ func (a *application) stageLocalBrowserVision(ctx context.Context, who actor, t 
 			return errors.New("local vision Core authority denied")
 		}
 		var currentOrganization string
-		if err=a.db.pool.QueryRow(callCtx,`SELECT organization_id FROM bot_workspaces WHERE id=$1 AND status='active'`,binding.Workspace).Scan(&currentOrganization);err!=nil || currentOrganization!=organization {
+		if err = a.db.pool.QueryRow(callCtx, `SELECT organization_id FROM bot_workspaces WHERE id=$1 AND status='active'`, binding.Workspace).Scan(&currentOrganization); err != nil || currentOrganization != organization {
 			return errors.New("local vision organization denied")
 		}
 		var perms json.RawMessage

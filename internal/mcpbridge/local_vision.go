@@ -23,7 +23,7 @@ const maxVisionReply = 256 * 1024
 // The host owns the actual Core identity and pairing checks.
 type LocalVisionApproval struct {
 	Proof, RouterBearer, Model, Question string
-	Subject, Organization string
+	Subject, Organization                string
 	ExpiresAt                            time.Time
 }
 
@@ -136,12 +136,12 @@ func (b *Bridge) createLocalVisionSession(opts SessionOptions, approved LocalVis
 		}
 	}
 	wire, err := json.Marshal(struct {
-		Proof    string `json:"proof"`
-		Bearer   string `json:"bearer"`
-		Model    string `json:"model"`
-		Question string `json:"question"`
-		Expires  int64  `json:"expires_at_ms"`
-		Subject string `json:"subject"`
+		Proof        string `json:"proof"`
+		Bearer       string `json:"bearer"`
+		Model        string `json:"model"`
+		Question     string `json:"question"`
+		Expires      int64  `json:"expires_at_ms"`
+		Subject      string `json:"subject"`
 		Organization string `json:"organization"`
 	}{approved.Proof, approved.RouterBearer, approved.Model, approved.Question, approved.ExpiresAt.UnixMilli(), approved.Subject, approved.Organization})
 	if err != nil || len(wire) > maxVisionWire {
