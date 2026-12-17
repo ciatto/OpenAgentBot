@@ -4,6 +4,8 @@ Thank you for your interest in AgentBot. The first public source release is bein
 
 Until source is available, feedback on project documentation and roadmap is welcome through GitHub issues and pull requests.
 
+Before submitting changes, read [AGENTS.md](AGENTS.md) and the accepted [product boundary](docs/PRODUCT-BOUNDARY.md). Include the mandatory classification and evidence in each PR. Changes that duplicate infrastructure owned by Plugável or make standalone AgentBot depend on it are out of scope.
+
 When submitting changes:
 
 1. Explain the problem, proposed change and relevant limitations.

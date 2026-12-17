@@ -6,6 +6,10 @@
 
 AgentBot is an open-source platform for building, running, and interacting with AI agents in environments you control. It is the open-source evolution of Ciatto Bot, whose development began on September 30, 2026.
 
+## Product boundary
+
+AgentBot is the Universal AI Agent Platform: agent creation, execution, planning, orchestration and supervision. [Plugável](https://plugavel.com) is the independent Universal AI Infrastructure, an optional provider of models, tools, context and governed connectivity. Neither product requires the other. See the mandatory [product boundary](docs/PRODUCT-BOUNDARY.md).
+
 ## Stack
 
 - **Backend, CLI & Runner (`cmd/`, `internal/`):** Go 1.27+ (single static binary in production, PostgreSQL storage, WASI Python sandbox via wazero).

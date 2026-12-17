@@ -2,6 +2,10 @@
 
 This roadmap describes planned work, not released capabilities or delivery dates.
 
+## Permanent product scope
+
+All roadmap items and reference evaluations must comply with [PRODUCT-BOUNDARY.md](docs/PRODUCT-BOUNDARY.md). AgentBot owns agent execution, builder, task planning, orchestration, supervision and agent marketplace; Plugável owns shared infrastructure. ACP Client/Agent and A2A participant are planned interoperability capabilities, not a new gateway or release claim. Preserve standalone independence. For every reference record capability, owner, source revision/license, reuse, gap and acceptance evidence; do not import infrastructure features outside scope.
+
 ## First public source release
 
 - [ ] Select and verify the canonical source revision.

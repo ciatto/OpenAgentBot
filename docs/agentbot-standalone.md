@@ -2,6 +2,10 @@
 
 This document describes the proposed standalone configuration. It is not evidence of a completed or certified release.
 
+## Product boundary
+
+[AgentBot's permanent product boundary](PRODUCT-BOUNDARY.md) requires standalone execution to remain independent of Plugável. Optional integrations must use authorized adapters and must not require a Plugável account for local operation. Local execution capabilities remain supported subject to their configuration; no new universal infrastructure gateway is implemented here.
+
 ## Requirements
 
 - Go as declared in go.mod, Bun for the web build, and an operator-owned PostgreSQL database.
