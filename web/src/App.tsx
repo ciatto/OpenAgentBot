@@ -41,7 +41,7 @@ import { CompanionProvider } from "./CompanionContext";
 import { ChatHeader } from "./features/chat/ChatHeader";
 import { Composer } from "./features/chat/Composer";
 import { QueueBar } from "./features/chat/QueueBar";
-import { applyDocumentLocale } from "./features/i18n/i18n";
+import { applyDocumentLocale, t } from "./features/i18n/i18n";
 import { AppRail, type WorkspaceView } from "./features/shell/AppRail";
 import { Sidebar } from "./features/shell/Sidebar";
 import { Mascot } from "./Mascot";
@@ -57,9 +57,9 @@ import type {
 } from "./types";
 
 // Defer the marketplace and account integration controls until requested.
-const PlugavelPanel = lazy(() =>
-	import("./features/integrations/PlugavelPanel").then((module) => ({
-		default: module.PlugavelPanel,
+const UnifiedPlugavelPanel = lazy(() =>
+	import("./features/integrations/UnifiedPlugavelPanel").then((module) => ({
+		default: module.UnifiedPlugavelPanel,
 	})),
 );
 
@@ -156,10 +156,15 @@ export default function App() {
 		useState<ReturnType<typeof oauthReturnStatus>>(null);
 	useEffect(() => {
 		const url = new URL(window.location.href);
-		if (!url.searchParams.has("plugin_oauth")) return;
-		const result = oauthReturnStatus(url.searchParams.get("plugin_oauth"));
+		const unified = url.searchParams.get("plugavel_unified");
+		if (!url.searchParams.has("plugin_oauth") && unified === null) return;
+		const result = unified === "failed"
+			? { kind: "error" as const, message: t(document.documentElement.lang, "plugavel.error") }
+			: oauthReturnStatus(url.searchParams.get("plugin_oauth"));
 		url.searchParams.delete("plugin_oauth");
+		url.searchParams.delete("plugavel_unified");
 		window.history.replaceState(window.history.state, "", url.href);
+		if (unified === "connected") setChatIntegrationsOpen(true);
 		if (result) {
 			setIntegrationReturn(result);
 			setChatIntegrationsOpen(true);
@@ -273,17 +278,6 @@ export default function App() {
 				);
 			}
 		}
-	}, []);
-
-	// A catalog refresh is a read only operation. A callback status hint does
-	// not constitute evidence of a usable grant, nor resume an agent task.
-	const refreshIntegrationCatalog = useCallback(async () => {
-		const ws = await fetchWorkspace();
-		setSnapshot((previous) =>
-			previous?.workspace_id === ws.workspace_id
-				? { ...previous, plugins: ws.plugins }
-				: previous,
-		);
 	}, []);
 
 	// Bootstrap auth + workspace on mount.
@@ -891,9 +885,11 @@ export default function App() {
 												</div>
 											)}
 											<Suspense fallback={<p role="status">Carregando integrações…</p>}>
-												<PlugavelPanel
-													plugins={snapshot.plugins || []}
-													onRefresh={refreshIntegrationCatalog}
+												<UnifiedPlugavelPanel
+													key={JSON.stringify([snapshot.workspace_id, activeBot?.id])}
+													locale={snapshot.settings.locale}
+													bot={activeBot ? { id: activeBot.id, name: activeBot.name } : undefined}
+													onModelChange={refreshWorkspace}
 												/>
 											</Suspense>
 										</section>
@@ -1094,7 +1090,7 @@ export default function App() {
 								settings={snapshot.settings}
 								providers={snapshot.providers}
 								plugins={snapshot.plugins}
-								onRefreshIntegrations={refreshIntegrationCatalog}
+								workspaceID={snapshot.workspace_id}
 								onSaved={(next) => {
 									setSnapshot((prev) =>
 										prev ? { ...prev, settings: next } : prev,

@@ -1,4 +1,4 @@
-import { PlugavelPanel } from "../integrations/PlugavelPanel";
+import { UnifiedPlugavelPanel } from "../integrations/UnifiedPlugavelPanel";
 import { WorkspaceIcon } from "../shell/WorkspaceIcon";
 import { useEffect, useState } from "react";
 import {
@@ -32,13 +32,13 @@ export function SettingsPanel({
 	settings,
 	providers,
 	plugins,
-	onRefreshIntegrations,
+	workspaceID,
 	onSaved,
 }: {
 	settings: WorkspaceSettings;
 	providers: ProviderCatalog;
 	plugins?: Plugin[];
-	onRefreshIntegrations?: () => Promise<void>;
+	workspaceID: string;
 	onSaved: (next: WorkspaceSettings) => void;
 }) {
 	const [form, setForm] = useState<WorkspaceSettings>(settings);
@@ -200,10 +200,7 @@ export function SettingsPanel({
 					<div className="v2-settings-content">
 						{plugins && (
 							<div hidden={section !== "integrations"}>
-								<PlugavelPanel
-									plugins={plugins}
-									onRefresh={onRefreshIntegrations}
-								/>
+								<UnifiedPlugavelPanel key={workspaceID} locale={form.locale} />
 							</div>
 						)}
 						<div hidden={section !== "general"}>

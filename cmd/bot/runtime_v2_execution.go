@@ -45,7 +45,10 @@ func (a *application) executeTaskV2(parent context.Context, t task) {
 	useV3 := targetBot.ID != "" && ((targetBot.ProviderID != "" && targetBot.ProviderID != providers.ProviderCiattoAI) || targetBot.RunnerID != "")
 	var verification taskVerification
 	var runErr error
-	if useV3 {
+	useUnified := t.ProviderID == unifiedProviderID || targetBot.ProviderID == unifiedProviderID
+	if useUnified {
+		verification, runErr = a.runUnifiedTask(ctx, t, targetBot)
+	} else if useV3 {
 		verification, runErr = a.executeTaskV3(ctx, t, targetBot)
 	} else {
 		verification, runErr = a.runTaskV2(ctx, t)
@@ -136,7 +139,7 @@ func (a *application) executeTaskV2(parent context.Context, t task) {
 		return
 	}
 	a.eventStreams.notify(t.Workspace)
-	if !useV3 && a.afterActionReviews && status != "awaiting_approval" && !isAIQuotaError(runErr) {
+	if !useUnified && !useV3 && a.afterActionReviews && status != "awaiting_approval" && !isAIQuotaError(runErr) {
 		a.scheduleAfterActionReview(t, verification, status)
 	}
 	if runErr != nil && !errors.Is(runErr, errApprovalPending) {

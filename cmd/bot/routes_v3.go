@@ -50,6 +50,7 @@ func (a *application) registerPublicAndAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/extension/commands/poll", a.extensionCommandsPollHTTP)
 	mux.HandleFunc("POST /api/extension/commands/{id}/result", a.extensionCommandResultHTTP)
 
+	a.registerUnifiedRoutes(mux)
 	a.mobileRoutes(mux)
 	a.routes(mux)
 }
