@@ -23,6 +23,7 @@ const maxVisionReply = 256 * 1024
 // The host owns the actual Core identity and pairing checks.
 type LocalVisionApproval struct {
 	Proof, RouterBearer, Model, Question string
+	Subject, Organization string
 	ExpiresAt                            time.Time
 }
 
@@ -120,6 +121,7 @@ func (b *Bridge) createLocalVisionSession(opts SessionOptions, approved LocalVis
 	now := time.Now()
 	if worker == nil || approved.ExpiresAt.After(now.Add(time.Minute)) || !approved.ExpiresAt.After(now) ||
 		len(approved.Proof) != 64 || len(approved.RouterBearer) == 0 || len(approved.RouterBearer) > 8192 ||
+		len(approved.Subject) == 0 || len(approved.Subject) > 256 || len(approved.Organization) == 0 || len(approved.Organization) > 256 ||
 		len(approved.Model) == 0 || len(approved.Model) > 256 || len(approved.Question) == 0 || len(approved.Question) > 4096 {
 		return nil, errors.New("invalid local vision approval")
 	}
@@ -139,7 +141,9 @@ func (b *Bridge) createLocalVisionSession(opts SessionOptions, approved LocalVis
 		Model    string `json:"model"`
 		Question string `json:"question"`
 		Expires  int64  `json:"expires_at_ms"`
-	}{approved.Proof, approved.RouterBearer, approved.Model, approved.Question, approved.ExpiresAt.UnixMilli()})
+		Subject string `json:"subject"`
+		Organization string `json:"organization"`
+	}{approved.Proof, approved.RouterBearer, approved.Model, approved.Question, approved.ExpiresAt.UnixMilli(), approved.Subject, approved.Organization})
 	if err != nil || len(wire) > maxVisionWire {
 		clear(wire)
 		return nil, errors.New("invalid local vision approval")

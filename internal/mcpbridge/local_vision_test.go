@@ -14,7 +14,7 @@ import (
 
 func syntheticVisionApproval() LocalVisionApproval {
 	return LocalVisionApproval{
-		Proof: strings.Repeat("ab", 32), RouterBearer: "synthetic-only",
+		Proof: strings.Repeat("ab", 32), RouterBearer: "synthetic-only", Subject: "usr_fixture", Organization: "org_fixture",
 		Model: "fixture/vision", Question: "synthetic question", ExpiresAt: time.Now().Add(10 * time.Second),
 	}
 }

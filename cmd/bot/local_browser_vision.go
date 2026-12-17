@@ -30,16 +30,19 @@ func (a *application) stageLocalBrowserVision(ctx context.Context, who actor, t 
 	// identity. The task may be queued or running, but consent cannot move to
 	// a different agent, thread, task or authenticated session.
 	var sealed []byte
-	var agent, channel, thread, runner string
+	var agent, channel, thread, runner, organization string
 	var depth int
 	var callback bool
-	if err := a.db.pool.QueryRow(ctx, `SELECT session_id,bot_id,channel_id,thread_id,COALESCE(runner_id,''),depth,is_callback FROM bot_tasks WHERE workspace_id=$1 AND id=$2`, who.workspace, t.ID).Scan(&sealed, &agent, &channel, &thread, &runner, &depth, &callback); err != nil {
+	if err := a.db.pool.QueryRow(ctx, `SELECT t.session_id,t.bot_id,t.channel_id,t.thread_id,COALESCE(t.runner_id,''),t.depth,t.is_callback,w.organization_id FROM bot_tasks t JOIN bot_workspaces w ON w.id=t.workspace_id WHERE t.workspace_id=$1 AND t.id=$2 AND w.status='active'`, who.workspace, t.ID).Scan(&sealed, &agent, &channel, &thread, &runner, &depth, &callback, &organization); err != nil {
 		return errors.New("local vision binding denied")
 	}
 	session, err := a.db.open(sealed, who.workspace+":"+t.ID)
-	if err != nil || runner != "" || depth != 0 || callback || session != who.session || agent != t.BotID || channel != t.Channel || normalizeThreadID(thread) != normalizeThreadID(t.ThreadID) {
+	if err != nil || organization == "" || organization == "local_org" || runner != "" || depth != 0 || callback || session != who.session || agent != t.BotID || channel != t.Channel || normalizeThreadID(thread) != normalizeThreadID(t.ThreadID) {
 		return errors.New("local vision binding denied")
 	}
+	// Never trust identity restrictions supplied by the caller.
+	approved.Subject=who.subject
+	approved.Organization=organization
 	pairHash := hashRunnerToken(pairingToken)
 	binding := visionTaskBinding(who, t)
 	// Reconstruct live authority on registration AND immediately before
@@ -52,6 +55,10 @@ func (a *application) stageLocalBrowserVision(ctx context.Context, who actor, t 
 		identity, err := verifyHumanToken(callCtx, a.cfg, current.token)
 		if err != nil || identity.Subject != binding.Subject {
 			return errors.New("local vision Core authority denied")
+		}
+		var currentOrganization string
+		if err=a.db.pool.QueryRow(callCtx,`SELECT organization_id FROM bot_workspaces WHERE id=$1 AND status='active'`,binding.Workspace).Scan(&currentOrganization);err!=nil || currentOrganization!=organization {
+			return errors.New("local vision organization denied")
 		}
 		var perms json.RawMessage
 		if err = a.db.pool.QueryRow(callCtx, `SELECT permissions FROM bot_pairing_invites WHERE workspace_id=$1 AND id=$2 AND kind='extension' AND claimed_at IS NOT NULL AND token_hash=$3`, binding.Workspace, deviceID, pairHash).Scan(&perms); err != nil {
