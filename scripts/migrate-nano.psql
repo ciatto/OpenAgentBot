@@ -1,0 +1,154 @@
+-- OpenAgentBot only. Run with psql -X -f scripts/migrate-nano.psql using
+-- a reviewed service (verify-full for remote connections), never runtime credentials.
+-- Required -v expected_db=... -v expected_owner=... -v runtime_role=...
+-- Default rehearsal takes DDL locks then rolls back. Add -v apply=on to commit.
+-- Example for a disposable PostgreSQL 19 clone of the pre-Nano schema:
+-- PGSERVICE=local_fixture psql -X -v expected_db=agent_test -v expected_owner=migrator \
+--   -v runtime_role=runtime -f scripts/migrate-nano.psql
+-- Verify no Nano objects persist, repeat twice with -v apply=on and expect one
+-- ledger entry. Changing expected_db must fail before DDL. In that clone,
+-- revoke sequence USAGE from runtime and check that a rerun fails closed.
+-- Pin the service host separately. Database and login names are not unique across clusters.
+-- Stop on mismatch. Never adopt untracked tables or erase history on rollback.
+-- To roll back the feature restore previous binaries and preserve keys and rows.
+\set ON_ERROR_STOP on
+\if :{?apply}
+\else
+  \set apply off
+\endif
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '30s';
+SET LOCAL search_path = pg_catalog, public;
+SELECT set_config('nano.db', :'expected_db', true) AS db,
+       set_config('nano.owner', :'expected_owner', true) AS owner,
+       set_config('nano.app', :'runtime_role', true) AS app \gset nano_
+DO $migration$
+DECLARE
+ app text := current_setting('nano.app');
+ -- Exact suffix of cmd/bot/schema.sql at ddf7b39 relative to f8ccc88.
+ ddl text := $ddl$
+-- Compact Nano artifacts only. A version belongs to the workspace that admitted the job.
+CREATE TABLE IF NOT EXISTS bot_nano_jobs (
+ workspace_id text NOT NULL REFERENCES bot_workspaces(id),
+ id text NOT NULL, runner_id text NOT NULL, request_key text NOT NULL,
+ created_by text NOT NULL, assignment jsonb NOT NULL,
+ status text NOT NULL CHECK(status IN ('queued','running','failed','succeeded')),
+ created_at timestamptz NOT NULL DEFAULT now(), started_at timestamptz, finished_at timestamptz,
+ result jsonb, model bytea CHECK(octet_length(model) BETWEEN 41 AND 350028),
+ PRIMARY KEY(workspace_id,id), UNIQUE(workspace_id,request_key),
+ FOREIGN KEY(workspace_id,runner_id) REFERENCES bot_runners(workspace_id,id),
+ CHECK((status='succeeded')=(result IS NOT NULL AND model IS NOT NULL)),
+ CHECK((status IN ('succeeded','failed'))=(finished_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS bot_nano_queue ON bot_nano_jobs(created_at) WHERE status IN ('queued','running');
+CREATE TABLE IF NOT EXISTS bot_nano_versions (
+ revision bigserial PRIMARY KEY, workspace_id text NOT NULL, job_id text NOT NULL,
+ action text NOT NULL CHECK(action IN ('promote','rollback')),
+ created_by text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+ FOREIGN KEY(workspace_id,job_id) REFERENCES bot_nano_jobs(workspace_id,id)
+);
+CREATE INDEX IF NOT EXISTS bot_nano_history ON bot_nano_versions(workspace_id,revision DESC);
+$ddl$;
+ digest constant text := 'ee0f3dedacc1f5e64ad42bfbdd81175a280b6006eb8bea6f9aecea6cfe7c0ce5';
+ fingerprint text;
+ previous record;
+ fresh boolean;
+BEGIN
+ IF current_database()::text <> current_setting('nano.db')
+    OR current_user::text <> current_setting('nano.owner')
+    OR session_user <> current_user OR pg_is_in_recovery()
+    OR current_setting('server_version_num')::int / 10000 <> 19
+    OR encode(sha256(convert_to(ddl,'UTF8')),'hex') <> digest THEN
+   RAISE EXCEPTION 'Unexpected database, login, server or Nano SQL digest';
+ END IF;
+ IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname::text=app AND rolcanlogin)
+    OR EXISTS (SELECT FROM pg_roles WHERE rolname::text IN (app,current_user::text)
+               AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls))
+    OR pg_has_role(app,current_user,'MEMBER')
+    OR has_database_privilege(app,current_database(),'CREATE')
+    OR has_schema_privilege(app,'public','CREATE')
+    OR NOT has_schema_privilege(app,'public','USAGE')
+    OR NOT has_schema_privilege('public','CREATE')
+    OR NOT has_table_privilege('public.bot_workspaces','REFERENCES')
+    OR NOT has_table_privilege('public.bot_runners','REFERENCES')
+    OR NOT has_table_privilege(app,'public.bot_workspaces','SELECT')
+    OR NOT has_table_privilege(app,'public.bot_runners','SELECT')
+    OR to_regclass('public.bot_knowledge_learning_keys') IS NULL THEN
+   RAISE EXCEPTION 'Incompatible AgentBot baseline or migration/runtime privileges';
+ END IF;
+ IF NOT pg_try_advisory_xact_lock(hashtextextended('OpenAgentBot.nano.v1',0)) THEN
+   RAISE EXCEPTION 'Concurrent Nano migration';
+ END IF;
+ IF to_regclass('public.bot_nano_migrations') IS NULL THEN
+   CREATE TABLE public.bot_nano_migrations (
+     version integer PRIMARY KEY, sql_sha256 text NOT NULL, shape_sha256 text NOT NULL,
+     runtime_role text NOT NULL, applied_by text NOT NULL DEFAULT current_user,
+     applied_at timestamptz NOT NULL DEFAULT clock_timestamp()
+   );
+   REVOKE ALL ON public.bot_nano_migrations FROM PUBLIC;
+ END IF;
+ IF NOT EXISTS (SELECT FROM pg_class WHERE oid='public.bot_nano_migrations'::regclass
+                AND relkind='r' AND relowner=current_user::regrole)
+    OR has_table_privilege(app,'public.bot_nano_migrations','INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER') THEN
+   RAISE EXCEPTION 'Unsafe migration ledger';
+ END IF;
+ SELECT * INTO previous FROM public.bot_nano_migrations WHERE version=1;
+ fresh := NOT FOUND;
+ IF fresh THEN
+   IF EXISTS (SELECT FROM pg_class WHERE relnamespace='public'::regnamespace
+              AND relname IN ('bot_nano_jobs','bot_nano_versions','bot_nano_queue',
+                              'bot_nano_history','bot_nano_versions_revision_seq')) THEN
+     RAISE EXCEPTION 'Untracked Nano objects';
+   END IF;
+   EXECUTE 'SET LOCAL search_path = public, pg_temp';
+   -- An object created concurrently must abort the transaction.
+   EXECUTE replace(ddl,'IF NOT EXISTS ','');
+   SET LOCAL search_path = pg_catalog, public;
+   REVOKE ALL ON public.bot_nano_jobs, public.bot_nano_versions FROM PUBLIC;
+   REVOKE ALL ON SEQUENCE public.bot_nano_versions_revision_seq FROM PUBLIC;
+   EXECUTE format('GRANT SELECT, INSERT, UPDATE ON public.bot_nano_jobs TO %I',app);
+   EXECUTE format('GRANT SELECT, INSERT ON public.bot_nano_versions TO %I',app);
+   EXECUTE format('GRANT USAGE ON SEQUENCE public.bot_nano_versions_revision_seq TO %I',app);
+ ELSIF previous.sql_sha256 IS DISTINCT FROM digest OR previous.runtime_role IS DISTINCT FROM app THEN
+   RAISE EXCEPTION 'Unexpected Nano migration history';
+ END IF;
+ SELECT encode(sha256(convert_to(string_agg(item,E'\n' ORDER BY item COLLATE "C"),'UTF8')),'hex')
+ INTO fingerprint FROM (
+   SELECT format('%s %s %s %s %s %s',attrelid::regclass,attname,atttypid,attnotnull,
+                 attnum,pg_get_expr(adbin,adrelid)) item
+   FROM pg_attribute LEFT JOIN pg_attrdef ON adrelid=attrelid AND adnum=attnum
+   WHERE attrelid IN ('public.bot_nano_jobs'::regclass,'public.bot_nano_versions'::regclass)
+     AND attnum>0 AND NOT attisdropped
+   UNION ALL SELECT conrelid::regclass::text || pg_get_constraintdef(oid)
+   FROM pg_constraint WHERE conrelid IN ('public.bot_nano_jobs'::regclass,'public.bot_nano_versions'::regclass)
+   UNION ALL SELECT pg_get_indexdef(indexrelid) FROM pg_index
+   WHERE indrelid IN ('public.bot_nano_jobs'::regclass,'public.bot_nano_versions'::regclass)
+     AND indisvalid
+ ) shape;
+ IF fresh THEN
+   INSERT INTO public.bot_nano_migrations(version,sql_sha256,shape_sha256,runtime_role)
+     VALUES(1,digest,fingerprint,app);
+ ELSIF previous.shape_sha256 IS DISTINCT FROM fingerprint THEN
+   RAISE EXCEPTION 'Nano schema drift';
+ END IF;
+ IF EXISTS (SELECT FROM (VALUES ('public.bot_nano_jobs'),('public.bot_nano_versions')) AS t(rel)
+            WHERE NOT has_table_privilege(app,rel,'SELECT') OR NOT has_table_privilege(app,rel,'INSERT')
+            OR has_table_privilege(app,rel,'DELETE,TRUNCATE,TRIGGER'))
+    OR EXISTS (SELECT FROM pg_class WHERE oid IN ('public.bot_nano_jobs'::regclass,
+               'public.bot_nano_versions'::regclass,'public.bot_nano_versions_revision_seq'::regclass)
+               AND relowner<>current_user::regrole)
+    OR NOT has_table_privilege(app,'public.bot_nano_jobs','UPDATE')
+    OR has_table_privilege(app,'public.bot_nano_versions','UPDATE')
+    OR NOT has_sequence_privilege(app,'public.bot_nano_versions_revision_seq','USAGE')
+    OR has_sequence_privilege(app,'public.bot_nano_versions_revision_seq','UPDATE') THEN
+   RAISE EXCEPTION 'Unexpected Nano runtime grants';
+ END IF;
+END
+$migration$;
+SELECT * FROM public.bot_nano_migrations WHERE version=1;
+\if :apply
+ COMMIT;
+\else
+ ROLLBACK;
+\endif
