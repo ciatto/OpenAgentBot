@@ -1715,11 +1715,20 @@ export async function verifyTrainingDatasetExport(
 	expected: string,
 	header: string | null,
 ): Promise<void> {
+	return verifyPrivateExport(blob, expected, header, 96 * 1024);
+}
+
+async function verifyPrivateExport(
+	blob: Blob,
+	expected: string,
+	header: string | null,
+	limit: number,
+): Promise<void> {
 	if (
 		!/^[a-f0-9]{64}$/.test(expected) ||
 		header !== expected ||
 		blob.size === 0 ||
-		blob.size > 96 * 1024 ||
+		blob.size > limit ||
 		!globalThis.crypto?.subtle
 	) {
 		throw new Error("Integridade da exportação não confirmada.");
@@ -1753,6 +1762,28 @@ export async function downloadTrainingDataset(
 		blob,
 		expected,
 		res.headers.get("X-Content-SHA256"),
+	);
+	return blob;
+}
+
+export async function downloadNanoModel(
+	id: string,
+	expected: string,
+): Promise<Blob> {
+	const res = await fetch(`/api/nano-jobs/${encodeURIComponent(id)}/model`, {
+		credentials: "same-origin",
+		cache: "no-store",
+	});
+	if (!res.ok) {
+		await parseResponse(res);
+		throw new Error("Modelo indisponível.");
+	}
+	const blob = await res.blob();
+	await verifyPrivateExport(
+		blob,
+		expected,
+		res.headers.get("X-SHA256"),
+		350000,
 	);
 	return blob;
 }

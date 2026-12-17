@@ -102,8 +102,35 @@ func sha256TrainingArtifact(r io.Reader, limit int64) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func (a *runnerAgent) cancelTraining(target string) bool {
+// MLX and Nano share one physical training slot. The owner is fixed until
+// the process exits, even after accepting a cancellation request.
+func (a *runnerAgent) reserveTraining(job runner.JobAssignment, cancel context.CancelFunc) bool {
 	a.trainingMu.Lock()
+	defer a.trainingMu.Unlock()
+	if len(a.trainingCancel) != 0 {
+		return false
+	}
+	if a.trainingCancel == nil {
+		a.trainingCancel = make(map[string]context.CancelFunc)
+	}
+	a.trainingCancel[job.JobID] = cancel
+	a.trainingWorkspace = job.WorkspaceID
+	return true
+}
+
+func (a *runnerAgent) releaseTraining(id string) {
+	a.trainingMu.Lock()
+	defer a.trainingMu.Unlock()
+	delete(a.trainingCancel, id)
+	a.trainingWorkspace = ""
+}
+
+func (a *runnerAgent) cancelTrainingScoped(workspace, target string) bool {
+	a.trainingMu.Lock()
+	if workspace != a.trainingWorkspace {
+		a.trainingMu.Unlock()
+		return false
+	}
 	cancel := a.trainingCancel[target]
 	a.trainingMu.Unlock()
 	if cancel == nil {
@@ -139,6 +166,15 @@ func (a *runnerAgent) executeTrainingJob(parent context.Context, job runner.JobA
 		return
 	}
 
+	ctx, cancel := context.WithTimeout(parent, 65*time.Minute)
+	defer cancel()
+	if !a.reserveTraining(job, cancel) {
+		batch.Error = "training runner busy"
+		a.postJobBatch(parent, batch)
+		return
+	}
+	defer a.releaseTraining(job.JobID)
+
 	jobDir := filepath.Join(cfg.root, job.WorkspaceID, job.JobID)
 	if err = os.MkdirAll(filepath.Dir(jobDir), 0o700); err != nil {
 		batch.Error = "training workspace unavailable"
@@ -169,20 +205,6 @@ func (a *runnerAgent) executeTrainingJob(parent context.Context, job runner.JobA
 		a.postJobBatch(parent, batch)
 		return
 	}
-
-	ctx, cancel := context.WithTimeout(parent, 65*time.Minute)
-	a.trainingMu.Lock()
-	if a.trainingCancel == nil {
-		a.trainingCancel = make(map[string]context.CancelFunc)
-	}
-	a.trainingCancel[job.JobID] = cancel
-	a.trainingMu.Unlock()
-	defer func() {
-		cancel()
-		a.trainingMu.Lock()
-		delete(a.trainingCancel, job.JobID)
-		a.trainingMu.Unlock()
-	}()
 
 	dataDir := filepath.Join(jobDir, "data")
 	adapterDir := filepath.Join(jobDir, "adapter")

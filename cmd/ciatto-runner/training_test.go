@@ -43,8 +43,8 @@ func TestTrainingJobRejectsInvalidAssignmentBeforeMLX(t *testing.T) {
 
 func TestTrainingCancelSignalsRegisteredProcess(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	a := &runnerAgent{trainingCancel: map[string]context.CancelFunc{"train_fixture": cancel}}
-	if !a.cancelTraining("train_fixture") {
+	a := &runnerAgent{trainingWorkspace: "workspace_fixture", trainingCancel: map[string]context.CancelFunc{"train_fixture": cancel}}
+	if !a.cancelTrainingScoped("workspace_fixture", "train_fixture") {
 		t.Fatal("registered training was not cancelled")
 	}
 	select {
@@ -52,7 +52,7 @@ func TestTrainingCancelSignalsRegisteredProcess(t *testing.T) {
 	default:
 		t.Fatal("cancel function was not invoked")
 	}
-	if a.cancelTraining("missing") {
+	if a.cancelTrainingScoped("workspace_fixture", "missing") {
 		t.Fatal("missing training reported as cancelled")
 	}
 }

@@ -1276,3 +1276,25 @@ BEGIN
   'content_sha256',encode(sha256(convert_to(d.content,'UTF8')),'hex'),'retention_until',d.retention_until);
 END $$;
 REVOKE ALL ON FUNCTION public.bot_knowledge_learning_lookup(text,text) FROM PUBLIC;
+
+-- Compact Nano artifacts only. A version belongs to the workspace that admitted the job.
+CREATE TABLE IF NOT EXISTS bot_nano_jobs (
+ workspace_id text NOT NULL REFERENCES bot_workspaces(id),
+ id text NOT NULL, runner_id text NOT NULL, request_key text NOT NULL,
+ created_by text NOT NULL, assignment jsonb NOT NULL,
+ status text NOT NULL CHECK(status IN ('queued','running','failed','succeeded')),
+ created_at timestamptz NOT NULL DEFAULT now(), started_at timestamptz, finished_at timestamptz,
+ result jsonb, model bytea CHECK(octet_length(model) BETWEEN 41 AND 350028),
+ PRIMARY KEY(workspace_id,id), UNIQUE(workspace_id,request_key),
+ FOREIGN KEY(workspace_id,runner_id) REFERENCES bot_runners(workspace_id,id),
+ CHECK((status='succeeded')=(result IS NOT NULL AND model IS NOT NULL)),
+ CHECK((status IN ('succeeded','failed'))=(finished_at IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS bot_nano_queue ON bot_nano_jobs(created_at) WHERE status IN ('queued','running');
+CREATE TABLE IF NOT EXISTS bot_nano_versions (
+ revision bigserial PRIMARY KEY, workspace_id text NOT NULL, job_id text NOT NULL,
+ action text NOT NULL CHECK(action IN ('promote','rollback')),
+ created_by text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+ FOREIGN KEY(workspace_id,job_id) REFERENCES bot_nano_jobs(workspace_id,id)
+);
+CREATE INDEX IF NOT EXISTS bot_nano_history ON bot_nano_versions(workspace_id,revision DESC);

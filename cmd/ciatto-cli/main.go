@@ -164,12 +164,15 @@ func (c client) request(ctx context.Context, method, route string, payload any) 
 }
 
 func usage() string {
-	return "usage: ciatto-cli run --agent ID --message TEXT [--wait] [--json]; agents list; groups list; workflows list|trigger --id ID [--input FILE]; approvals list; team validate|plan|check|apply --file team.yaml [--check]; version"
+	return "usage: ciatto-cli run --agent ID --message TEXT [--wait] [--json]; agents list; groups list; workflows list|trigger --id ID [--input FILE]; approvals list; team validate|plan|check|apply --file team.yaml [--check]; nano --model FILE --sha256 HASH --text TEXT; version"
 }
 
 func run(ctx context.Context, args []string) (output, int) {
 	if len(args) == 0 {
 		return output{Error: usage()}, exitArgs
+	}
+	if args[0] == "nano" {
+		return runNano(args[1:])
 	}
 	if args[0] == "version" {
 		return output{OK: true, Command: "version", Status: cliVersion}, exitOK
