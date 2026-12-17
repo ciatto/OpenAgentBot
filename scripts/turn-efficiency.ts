@@ -1,4 +1,5 @@
-// node scripts/turn-efficiency.ts < ledger.jsonl — one authorized tenant, complete turns only.
+// node scripts/turn-efficiency.ts [--complete-window] < ledger.jsonl — one authorized tenant.
+// The ledger has no expected model count. Only attest after checking the source window.
 import { createInterface } from "node:readline";
 import type { UsageRow } from "../server/usage-ledger.ts";
 
@@ -9,10 +10,10 @@ function add(bucket: ReturnType<typeof metric>, value: number) {
   bucket.sum += value;
 }
 
-type Share = Pick<UsageRow, "input" | "output" | "cachedInput" | "costUsd" | "costSource" | "usageStatus">;
+type Share = Pick<UsageRow, "input" | "output" | "cachedInput" | "costUsd" | "costSource" | "billing" | "usageStatus">;
 type Turn = { status: string; tools?: number; reasoning?: number; shares: Map<string, Share>; conflict: boolean };
 
-export async function summarize(lines: AsyncIterable<string> | Iterable<string>) {
+export async function summarize(lines: AsyncIterable<string> | Iterable<string>, options: { completeWindow?: boolean } = {}) {
   const turns = new Map<string, Turn>();
   let skippedRows = 0, duplicateRows = 0, conflicts = 0, unsuccessful = 0, completed = 0;
   for await (const line of lines) {
@@ -25,7 +26,7 @@ export async function summarize(lines: AsyncIterable<string> | Iterable<string>)
       continue;
     }
     const key = JSON.stringify([row.botId, row.threadId, row.turnId]);
-    const { tools, reasoning, input, output, cachedInput, costUsd, costSource, usageStatus } = row;
+    const { tools, reasoning, input, output, cachedInput, costUsd, costSource, billing, usageStatus } = row;
     let turn = turns.get(key);
     if (!turn) {
       turn = { status, tools, reasoning, shares: new Map(), conflict: false };
@@ -33,16 +34,19 @@ export async function summarize(lines: AsyncIterable<string> | Iterable<string>)
     }
     // completedTurnRows splits spend by model but copies the same trace onto every share.
     if (turn.status !== status || turn.tools !== tools || turn.reasoning !== reasoning) turn.conflict = true;
-    const share = { input, output, cachedInput, costUsd, costSource, usageStatus };
+    const share = { input, output, cachedInput, costUsd, costSource, billing, usageStatus };
     const previous = turn.shares.get(row.model);
     if (!previous) turn.shares.set(row.model, share);
     else if (JSON.stringify(previous) === JSON.stringify(share)) duplicateRows++;
     else turn.conflict = true;
   }
 
+  const windowCoverage = skippedRows ? "invalid" : options.completeWindow === true ? "attested" : "unverified";
+  const billing = { subscription: 0, local: 0, metered: 0, mixedOrUnknown: 0 };
+  let incompleteUsageTurns = 0;
   const metrics = {
     input: metric(), freshInput: metric(), cachedInput: metric(), output: metric(), reasoning: metric(),
-    toolCalls: metric(), reportedUsd: metric(), estimatedUsd: metric(),
+    toolCalls: metric(), meteredReportedUsd: metric(), meteredEstimatedUsd: metric(),
   };
   for (const turn of turns.values()) {
     if (turn.conflict) { conflicts++; continue; }
@@ -50,7 +54,13 @@ export async function summarize(lines: AsyncIterable<string> | Iterable<string>)
     completed++;
     if (count(turn.tools)) add(metrics.toolCalls, turn.tools);
     const shares = [...turn.shares.values()];
-    if (shares.every(s => s.usageStatus === "complete" || s.usageStatus === "partial")) {
+    const complete = shares.every(s => s.usageStatus === "complete");
+    if (!complete) incompleteUsageTurns++;
+    if (windowCoverage !== "attested") {
+      billing.mixedOrUnknown++;
+      continue;
+    }
+    if (complete) {
       if (shares.every(s => count(s.input))) {
         const input = shares.reduce((sum, s) => sum + s.input, 0);
         add(metrics.input, input);
@@ -66,9 +76,18 @@ export async function summarize(lines: AsyncIterable<string> | Iterable<string>)
         if (count(turn.reasoning) && turn.reasoning <= output) add(metrics.reasoning, turn.reasoning);
       }
     }
+    const mode = shares[0]?.billing;
+    if ((mode !== "subscription" && mode !== "local" && mode !== "metered") || !shares.every(s => s.billing === mode)) {
+      billing.mixedOrUnknown++;
+      continue;
+    }
+    billing[mode]++;
+    if (mode !== "metered") continue;
     for (const source of ["reported", "estimated"] as const) {
+      if (source === "estimated" && (!complete || !shares.every(s =>
+        count(s.input) && count(s.output) && count(s.cachedInput) && s.cachedInput <= s.input))) continue;
       if (shares.every(s => s.costSource === source && typeof s.costUsd === "number" && Number.isFinite(s.costUsd) && s.costUsd >= 0)) {
-        add(source === "reported" ? metrics.reportedUsd : metrics.estimatedUsd, shares.reduce((sum, s) => sum + s.costUsd!, 0));
+        add(source === "reported" ? metrics.meteredReportedUsd : metrics.meteredEstimatedUsd, shares.reduce((sum, s) => sum + s.costUsd!, 0));
       }
     }
   }
@@ -78,12 +97,15 @@ export async function summarize(lines: AsyncIterable<string> | Iterable<string>)
   const summary = {
     input: describe(metrics.input), freshInput: describe(metrics.freshInput), cachedInput: describe(metrics.cachedInput),
     output: describe(metrics.output), reasoning: describe(metrics.reasoning), toolCalls: describe(metrics.toolCalls),
-    reportedUsd: describe(metrics.reportedUsd), estimatedUsd: describe(metrics.estimatedUsd),
+    meteredReportedUsd: describe(metrics.meteredReportedUsd), meteredEstimatedUsd: describe(metrics.meteredEstimatedUsd),
   };
-  return { completed, unsuccessful, conflicts, duplicateRows, skippedRows, metrics: summary };
+  return {
+    unit: "turn", completed, unsuccessful, conflicts, duplicateRows, skippedRows, incompleteUsageTurns,
+    windowCoverage, missingModelSharesDetectable: false, billing, metrics: summary,
+  };
 }
 
 if (import.meta.main) {
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
-  console.log(JSON.stringify(await summarize(lines)));
+  console.log(JSON.stringify(await summarize(lines, { completeWindow: process.argv.includes("--complete-window") })));
 }
