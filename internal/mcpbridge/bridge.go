@@ -23,6 +23,7 @@ type SessionOptions struct {
 	SessionName string
 	Tools       []ToolSpec
 	ToolTimeout time.Duration
+	onClose func()
 }
 
 // Session represents an active authenticated loopback MCP route.
@@ -46,6 +47,7 @@ type route struct {
 	sessionID   string
 	catalog     *catalog
 	toolTimeout time.Duration
+	onClose func()
 }
 
 // Bridge runs a loopback-only HTTP Streamable MCP server (127.0.0.1:<ephemeral>)
@@ -123,6 +125,7 @@ func (b *Bridge) CreateSession(opts SessionOptions) (*Session, error) {
 		sessionID:   sessID,
 		catalog:     newCatalog(opts.Tools),
 		toolTimeout: timeout,
+		onClose: opts.onClose,
 	}
 	return &Session{
 		Name:   name,
@@ -134,8 +137,12 @@ func (b *Bridge) CreateSession(opts SessionOptions) (*Session, error) {
 
 func (b *Bridge) removeRoute(token string) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	rt := b.routes[token]
 	delete(b.routes, token)
+	b.mu.Unlock()
+	if rt != nil && rt.onClose != nil {
+		rt.onClose()
+	}
 }
 
 func (b *Bridge) lookupRoute(authHeader string) (*route, bool) {
@@ -169,9 +176,15 @@ func (b *Bridge) Close(ctx context.Context) error {
 		return nil
 	}
 	b.closed = true
+	routes := b.routes
 	b.routes = make(map[string]*route)
 	srv := b.server
 	b.mu.Unlock()
+	for _, rt := range routes {
+		if rt.onClose != nil {
+			rt.onClose()
+		}
+	}
 	if srv != nil {
 		return srv.Shutdown(ctx)
 	}
