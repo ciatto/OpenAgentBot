@@ -51,7 +51,7 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-const CREDENTIALS_REFUSED = "This MCP server refused its credentials (HTTP 401). If it uses a sign-in, send the message again: "
+const CREDENTIALS_REFUSED = "This MCP server refused its credentials (HTTP 401). Retry only a confirmed read after authentication recovers. For a possible write, check the receipt or resulting state before taking any further action. "
   + "OpenMausBot refreshes sign-ins when a message starts. If it still fails, open Plugins → MCP servers and sign in to it again, "
   + "or check its header values.";
 
