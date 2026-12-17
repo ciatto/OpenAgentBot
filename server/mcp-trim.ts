@@ -183,6 +183,13 @@ export function trimResultText(input: TrimInput): TrimOutcome {
     parsed = undefined;
   }
 
+  if (parsed && typeof parsed === "object" && text.length <= 4 * DEFAULT_RESULT_BUDGET &&
+      (input.toolName === "ops_capability_search" || input.toolName === "ops_describe_tool" || input.toolName === "ops_capability_pack")) {
+    // Keep numeric lexemes, duplicate keys and escapes exactly as sent.
+    const compact = text.replace(/"(?:[^"\\]|\\.)*"|[ \t\r\n]+/g, (part) => part.startsWith('"') ? part : "");
+    if (compact.length <= budget) return { text: compact, trimmed: false, originalChars: text.length };
+  }
+
   const fields = parsed === undefined ? [] : arrayFields(parsed);
   // Banners sized at their widest, so the whole result lands under the budget; the short form when full ones would eat half.
   const held = input.held;
