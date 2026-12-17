@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
 	cancelTrainingJob,
 	createTrainingDataset,
@@ -22,6 +22,8 @@ import type {
 	TrainingExample,
 	TrainingJob,
 } from "../../types";
+
+import { NanoTrainingPanel } from "./NanoTrainingPanel";
 
 function blankExample(): TrainingExample {
 	return {
@@ -58,7 +60,7 @@ export function TrainingDatasetsPanel({
 	const [notice, setNotice] = useState("");
 	const [error, setError] = useState("");
 
-	const reload = async () => {
+	const reload = useCallback(async () => {
 		const [
 			datasetResult,
 			jobResult,
@@ -81,7 +83,7 @@ export function TrainingDatasetsPanel({
 		setBots(activeBots);
 		setDeployments(deploymentResult.deployments ?? []);
 		setSelectedBotID((current) => current || activeBots[0]?.id || "");
-	};
+	}, []);
 	useEffect(() => {
 		if (!initialDatasets)
 			void reload().catch((e) =>
@@ -91,7 +93,7 @@ export function TrainingDatasetsPanel({
 						: "Sem permissão para visualizar datasets.",
 				),
 			);
-	}, []);
+	}, [initialDatasets, reload]);
 
 	const updateExample = (id: string, patch: Partial<TrainingExample>) => {
 		setExamples((current) =>
@@ -118,6 +120,7 @@ export function TrainingDatasetsPanel({
 			className="v2-page"
 			style={{ display: "flex", flexDirection: "column", gap: 14 }}
 		>
+			{!initialDatasets && <NanoTrainingPanel runners={runners} />}
 			<div className="v2-card" style={{ gap: 10 }}>
 				<strong>Datasets de treinamento — preparação para Ciatto AI</strong>
 				<p style={{ fontSize: 13, margin: 0, color: "var(--v2-muted)" }}>
@@ -667,7 +670,8 @@ export function TrainingDatasetsPanel({
 										)
 											return;
 										void run(async () => {
-											await promoteTrainingJob(job.id, job.bot_id!);
+											if (!job.bot_id) return;
+											await promoteTrainingJob(job.id, job.bot_id);
 											await reload();
 											setNotice(
 												"Adapter promovido no runner privado. O binding anterior ficou preservado para rollback.",

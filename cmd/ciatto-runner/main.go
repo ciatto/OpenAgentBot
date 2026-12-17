@@ -94,25 +94,27 @@ func main() {
 }
 
 type runnerAgent struct {
-	serverURL      string
-	token          string
-	dataDir        string
-	bridge         *mcpbridge.Bridge
-	mgr            *providers.Manager
-	browser        *browser.Manager
-	computer       *computeruse.Controller
-	client         *http.Client
-	trainingMu     sync.Mutex
-	trainingCancel map[string]context.CancelFunc
-	lifecycle      context.Context
-	servingMu      sync.Mutex
-	servingCmd     *exec.Cmd
-	servingWait    chan error
-	servingJobID   string
+	serverURL         string
+	token             string
+	dataDir           string
+	bridge            *mcpbridge.Bridge
+	mgr               *providers.Manager
+	browser           *browser.Manager
+	computer          *computeruse.Controller
+	client            *http.Client
+	trainingMu        sync.Mutex
+	trainingWorkspace string
+	trainingCancel    map[string]context.CancelFunc
+	lifecycle         context.Context
+	servingMu         sync.Mutex
+	servingCmd        *exec.Cmd
+	servingWait       chan error
+	servingJobID      string
 }
 
 func (a *runnerAgent) heartbeatOnce(ctx context.Context) {
 	host, _ := os.Hostname()
+	nano, enabled := localNano()
 	hb := runner.HeartbeatRequest{
 		RunnerCapabilities: runner.RunnerCapabilities{
 			OS:                          runtime.GOOS,
@@ -122,6 +124,8 @@ func (a *runnerAgent) heartbeatOnce(ctx context.Context) {
 			BrowserAvailable:            browser.FindChromeBinary() != "",
 			ComputerUseAvailable:        a.computer.Status(ctx).Supported,
 			TrainingAvailable:           trainingAvailable(a.dataDir),
+			NanoAvailable:               enabled,
+			NanoDatasetSHA256:           nano.digest,
 			TrainingEvaluationAvailable: trainingAvailable(a.dataDir),
 			Providers:                   a.mgr.DetectAll(ctx),
 		},
@@ -351,10 +355,14 @@ func (a *runnerAgent) executeJob(parent context.Context, job runner.JobAssignmen
 		a.executeBrowserJob(parent, job)
 	case "computer_action":
 		a.executeComputerJob(parent, job)
+	case "nano_train":
+		if trainingPathSegment.MatchString(job.JobID) {
+			a.postJobBatch(parent, a.nanoBatch(parent, job))
+		}
 	case "training_run":
 		a.executeTrainingJob(parent, job)
 	case "training_cancel":
-		a.postJobBatch(parent, runner.JobEventBatch{JobID: job.JobID, Data: trainingCancelData(a.cancelTraining(strings.TrimSpace(job.Text))), Done: true})
+		a.postJobBatch(parent, runner.JobEventBatch{JobID: job.JobID, Data: trainingCancelData(a.cancelTrainingScoped(job.WorkspaceID, strings.TrimSpace(job.Text))), Done: true})
 	case "training_serve":
 		a.executeTrainingServeJob(parent, job)
 	case "training_unserve":

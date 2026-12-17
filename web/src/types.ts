@@ -244,6 +244,8 @@ export interface RunnerNode {
 	hostname: string;
 	capabilities?: {
 		version?: string;
+		nano_available?: boolean;
+		nano_dataset_sha256?: string;
 		training_available?: boolean;
 		training_evaluation_available?: boolean;
 		providers?: ProviderDetection[];

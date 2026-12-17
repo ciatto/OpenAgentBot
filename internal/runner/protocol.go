@@ -17,6 +17,8 @@ type RunnerCapabilities struct {
 	ComputerUseAvailable        bool                          `json:"computer_use_available"`
 	TrainingEvaluationAvailable bool                          `json:"training_evaluation_available"`
 	TrainingAvailable           bool                          `json:"training_available"`
+	NanoAvailable               bool                          `json:"nano_available,omitempty"`
+	NanoDatasetSHA256           string                        `json:"nano_dataset_sha256,omitempty"`
 	Providers                   []providers.ProviderDetection `json:"providers"`
 }
 
@@ -57,6 +59,7 @@ type JobAssignment struct {
 	Backups       []providers.BackupModel   `json:"backups,omitempty"`
 	Request       providers.TurnRequest     `json:"request,omitempty"`
 	Training      *TrainingAssignment       `json:"training,omitempty"`
+	Nano          *NanoAssignment           `json:"nano,omitempty"`
 	TrainingServe *TrainingServeAssignment  `json:"training_serve,omitempty"`
 	Text          string                    `json:"text,omitempty"`
 	Path          string                    `json:"path,omitempty"`

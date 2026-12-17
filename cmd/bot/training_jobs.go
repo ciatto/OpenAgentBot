@@ -178,18 +178,8 @@ func (a *application) createTrainingJob(ctx context.Context, who actor, input tr
 			return TrainingJob{}, false, err
 		}
 	}
-	var active, recent int
-	if err = tx.QueryRow(ctx, "SELECT count(*) FROM bot_training_jobs WHERE workspace_id=$1 AND status IN ('queued','running')", who.workspace).Scan(&active); err != nil {
+	if err = checkTrainingQuota(ctx, tx, who.workspace, a.db.nanoReady); err != nil {
 		return TrainingJob{}, false, err
-	}
-	if active > 0 {
-		return TrainingJob{}, false, errTrainingJobBusy
-	}
-	if err = tx.QueryRow(ctx, "SELECT count(*) FROM bot_training_jobs WHERE workspace_id=$1 AND created_at>=now()-interval '24 hours'", who.workspace).Scan(&recent); err != nil {
-		return TrainingJob{}, false, err
-	}
-	if recent >= maxTrainingJobsPerDay {
-		return TrainingJob{}, false, errTrainingJobQuota
 	}
 
 	id := newID("train")
@@ -336,6 +326,9 @@ func (a *application) trainingWorker(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if a.db.nanoReady {
+				go a.runNextNano(ctx, "")
+			}
 			workspace, id, ok, err := a.claimNextTrainingJob(ctx)
 			if err == nil && ok {
 				go a.executeTrainingJob(ctx, workspace, id)

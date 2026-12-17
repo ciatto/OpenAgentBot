@@ -23,13 +23,15 @@ type runnerAuth struct {
 }
 
 type runnerStreamConn struct {
-	runnerID string
-	jobs     chan runner.JobAssignment
+	workspace string
+	runnerID  string
+	jobs      chan runner.JobAssignment
 }
 
 type runnerPendingJob struct {
-	onEvents func([]providers.StreamEvent)
-	done     chan runner.JobEventBatch
+	workspace, runnerID string
+	onEvents            func([]providers.StreamEvent)
+	done                chan runner.JobEventBatch
 }
 
 type runnerHub struct {
@@ -173,7 +175,7 @@ func (a *application) runnerHeartbeatHTTP(w http.ResponseWriter, r *http.Request
 	_, err = a.db.pool.Exec(r.Context(), `
 UPDATE bot_runners
 SET os=$3,arch=$4,hostname=$5,capabilities=$6,status='online',last_seen_at=now()
-WHERE workspace_id=$1 AND id=$2`,
+WHERE workspace_id=$1 AND id=$2 AND status<>'revoked'`,
 		auth.WorkspaceID, auth.RunnerID, hb.OS, hb.Arch, hb.Hostname, caps)
 	if err != nil {
 		apiError(w, err)
@@ -194,8 +196,9 @@ func (a *application) runnerJobsStreamHTTP(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	conn := &runnerStreamConn{
-		runnerID: auth.RunnerID,
-		jobs:     make(chan runner.JobAssignment, 32),
+		workspace: auth.WorkspaceID,
+		runnerID:  auth.RunnerID,
+		jobs:      make(chan runner.JobAssignment, 32),
 	}
 	a.runners.mu.Lock()
 	a.runners.streams[auth.RunnerID] = conn
@@ -208,7 +211,7 @@ func (a *application) runnerJobsStreamHTTP(w http.ResponseWriter, r *http.Reques
 		a.runners.mu.Unlock()
 	}()
 
-	_, _ = a.db.pool.Exec(r.Context(), `UPDATE bot_runners SET status='online',last_seen_at=now() WHERE workspace_id=$1 AND id=$2`, auth.WorkspaceID, auth.RunnerID)
+	_, _ = a.db.pool.Exec(r.Context(), `UPDATE bot_runners SET status='online',last_seen_at=now() WHERE workspace_id=$1 AND id=$2 AND status<>'revoked'`, auth.WorkspaceID, auth.RunnerID)
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache, no-transform")
@@ -257,6 +260,11 @@ func (a *application) runnerJobEventsHTTP(w http.ResponseWriter, r *http.Request
 
 	a.runners.mu.Lock()
 	pending := a.runners.jobs[jobID]
+	if strings.HasPrefix(jobID, "nano_") && (pending == nil || pending.runnerID != auth.RunnerID || pending.workspace != auth.WorkspaceID || !batch.Done) {
+		a.runners.mu.Unlock()
+		writeError(w, http.StatusForbidden, "JOB_SCOPE", "Invalid job scope.")
+		return
+	}
 	if batch.Done && pending != nil {
 		delete(a.runners.jobs, jobID)
 	}
@@ -285,13 +293,14 @@ func (h *runnerHub) dispatch(ctx context.Context, runnerID string, job runner.Jo
 		job.JobID = newID("job")
 	}
 	pending := &runnerPendingJob{
+		workspace: job.WorkspaceID, runnerID: runnerID,
 		onEvents: onEvents,
 		done:     make(chan runner.JobEventBatch, 1),
 	}
 
 	h.mu.Lock()
 	conn := h.streams[runnerID]
-	if conn == nil {
+	if conn == nil || (job.Kind == "nano_train" && conn.workspace != job.WorkspaceID) {
 		h.mu.Unlock()
 		return runner.JobEventBatch{}, errors.New("paired runner is offline")
 	}

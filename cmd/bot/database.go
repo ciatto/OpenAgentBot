@@ -20,8 +20,9 @@ import (
 var schema string
 
 type database struct {
-	pool   *pgxpool.Pool
-	cipher cipher.AEAD
+	nanoReady bool
+	pool      *pgxpool.Pool
+	cipher    cipher.AEAD
 }
 
 func openDB(ctx context.Context, cfg config) (*database, error) {
@@ -75,6 +76,11 @@ func openDB(ctx context.Context, cfg config) (*database, error) {
 			pool.Close()
 			return nil, e
 		}
+	}
+	// Existing installations can keep using MLX before the additive Nano migration.
+	if err = pool.QueryRow(ctx, "SELECT to_regclass('bot_nano_jobs') IS NOT NULL AND to_regclass('bot_nano_versions') IS NOT NULL").Scan(&db.nanoReady); err != nil {
+		pool.Close()
+		return nil, err
 	}
 	return db, nil
 }
