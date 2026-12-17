@@ -23,7 +23,7 @@ const version = "3.4.25"
 
 type config struct {
 	addr, dist, gatewayURL, databaseURL, encryptionKey, environment, coreIssuer, coreClientID, coreClientSecret, coreRedirectURL, coreScopes string
-	visionOAuthClientID, visionOAuthRedirectURL string
+	visionOAuthClientID, visionOAuthRedirectURL                                                                                              string
 	pluginOAuthClientID, pluginOAuthRedirectURL                                                                                              string
 	knowledgeEmbeddingModel, knowledgeEmbeddingRevision                                                                                      string
 	aiIssuer, aiClientID, aiClientSecret, aiAudience                                                                                         string
