@@ -43,6 +43,10 @@ type localVision struct {
 // queue changes. The executable path is trusted installation configuration,
 // never agent input. The parent sends the approved grant only via stdin.
 func (b *Bridge) CreateLocalVisionSession(opts SessionOptions, approved LocalVisionApproval, executable string) (*Session, error) {
+	return b.createVerifiedVisionSession(opts, approved, executable, nil)
+}
+
+func (b *Bridge) createVerifiedVisionSession(opts SessionOptions, approved LocalVisionApproval, executable string, verify func(context.Context) error) (*Session, error) {
 	if !filepath.IsAbs(executable) {
 		return nil, errors.New("invalid local vision installation")
 	}
@@ -55,6 +59,11 @@ func (b *Bridge) CreateLocalVisionSession(opts SessionOptions, approved LocalVis
 		return nil, errors.New("local vision worker unavailable")
 	}
 	return b.createLocalVisionSession(opts, approved, func(ctx context.Context, wire []byte) (ToolResult, error) {
+		if verify != nil {
+			if err := verify(ctx); err != nil || ctx.Err() != nil {
+				return TextResult("authorization_required", nil, true), nil
+			}
+		}
 		cmd := exec.CommandContext(ctx, executable)
 		cmd.Env = []string{"HOME=" + home}
 		cmd.Stdin = bytes.NewReader(wire)

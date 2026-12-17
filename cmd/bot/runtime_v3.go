@@ -85,10 +85,12 @@ WHERE workspace_id=$1 AND bot_id=$2 AND channel_id=$3 AND thread_id=$4 AND activ
 	var bridgeSess *mcpbridge.Session
 	if a.mcpBridge != nil {
 		specs := a.buildBridgeTools(ctx, who, t, bot, allBots, workDir, isChannel, &quietMu, &isQuiet)
-		bridgeSess, err = a.mcpBridge.CreateSession(mcpbridge.SessionOptions{
-			SessionName: "ciatto",
-			Tools:       specs,
-		})
+		opts := mcpbridge.SessionOptions{SessionName: "ciatto", Tools: specs}
+		if a.cfg.mode == "local" {
+			bridgeSess, err = a.boundVision.CreateTaskSession(a.mcpBridge, opts, visionTaskBinding(who, t))
+		} else {
+			bridgeSess, err = a.mcpBridge.CreateSession(opts)
+		}
 		if err != nil {
 			return verification, err
 		}

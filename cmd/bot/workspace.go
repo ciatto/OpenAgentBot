@@ -29,6 +29,7 @@ type application struct {
 	tokenValidation tokenValidationFlights
 	ai              aiTokenSource
 	mcpBridge       *mcpbridge.Bridge
+	boundVision     mcpbridge.BoundVisionRegistry
 	providers       *providers.Manager
 	runners         *runnerHub
 	browser         *browser.Manager
