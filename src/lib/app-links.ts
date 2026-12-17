@@ -1,14 +1,15 @@
-export const APP_NAME = "OpenMausBot";
-export const APP_REPOSITORY = "https://github.com/milind-soni/OpenMausBot";
-export const DOCS_URL = `${APP_REPOSITORY}/tree/main/docs`;
+export const APP_NAME = "AgentBot";
+export const APP_REPOSITORY = "https://github.com/ciatto/OpenAgentBot";
+const UPSTREAM_REPOSITORY = "https://github.com/milind-soni/OpenMausBot";
+export const DOCS_URL = `${APP_REPOSITORY}/tree/master/docs`;
 export const HELP_CENTER_URL = DOCS_URL;
-export const APPROVAL_LEVELS_URL = `${APP_REPOSITORY}/blob/main/docs/approval-levels.md`;
+export const APPROVAL_LEVELS_URL = `${APP_REPOSITORY}/blob/master/docs/approval-levels.md`;
 export const PASSKEY_HELP_URL = "https://docs.openmausbot.com/docs/troubleshooting/google-sign-in-cloud-browser";
 export const NOTES_CHANGED_HELP_URL = "https://docs.openmausbot.com/docs/troubleshooting/notes-changed-card";
 /** What "Share usage data" and "Daily check-in" send, and every host the app contacts. */
 export const PRIVACY_DOCS_URL = "https://docs.openmausbot.com/docs/security/analytics";
 export const FEEDBACK_URL = "https://discord.gg/9Wb8MEpXRs";
-export const RELEASES_URL = `${APP_REPOSITORY}/releases`;
+export const RELEASES_URL = `${UPSTREAM_REPOSITORY}/releases`;
 export const PRICING_URL = "https://www.openmausbot.com/pricing";
 /** The website's Team plans: `#teams` opens the pricing page on its Team tab. */
 export const TEAM_PLANS_URL = `${PRICING_URL}#teams`;
@@ -35,7 +36,7 @@ export function withSource(url: string, source: string): string {
   target.searchParams.set("src", source);
   return target.href;
 }
-export const LICENSE_URL = `${APP_REPOSITORY}/blob/main/LICENSE`;
+export const LICENSE_URL = `${APP_REPOSITORY}/blob/master/LICENSE`;
 
 export function appVersion(): string {
   return typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "dev";
