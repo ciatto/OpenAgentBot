@@ -205,8 +205,8 @@ function trimCallResult(result: Json, tool: string): boolean {
     if (share === 0) { block.text = omissionPending ? "…" : ""; omissionPending = false; trimmed = true; continue; }
     const outcome = trimResultText({ text: block.text, budget: share, spillPath: path, spillHint: SPILL_HINT, toolName: tool, held });
     remaining -= outcome.text.length;
-    block.text = outcome.text;
     if (!outcome.trimmed) continue;
+    block.text = outcome.text;
     keptValue = outcome.value;
     trimmed = true;
   }
