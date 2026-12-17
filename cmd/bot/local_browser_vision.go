@@ -75,5 +75,12 @@ func (a *application) stageLocalBrowserVision(ctx context.Context, who actor, t 
 		}
 		return errors.New("local vision device scope missing")
 	}
+	// OAuth is independent of capture approval. Only the exact authenticated
+	// session may consume the short-lived resource grant; never trust a caller bearer.
+	if approved.RouterBearer!="" {return errors.New("caller supplied Router bearer denied")}
+	bearer,expires,err:=a.visionOAuth.Take(mcpbridge.VisionOAuthOwner{Workspace:who.workspace,Subject:who.subject,Session:who.session,Organization:organization})
+	if err!=nil {return errors.New("Router OAuth authorization required")}
+	approved.RouterBearer=bearer
+	if approved.ExpiresAt.After(expires){approved.ExpiresAt=expires}
 	return a.boundVision.Stage(ctx, binding, approved, worker, verify)
 }

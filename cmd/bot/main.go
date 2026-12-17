@@ -23,6 +23,7 @@ const version = "3.4.25"
 
 type config struct {
 	addr, dist, gatewayURL, databaseURL, encryptionKey, environment, coreIssuer, coreClientID, coreClientSecret, coreRedirectURL, coreScopes string
+	visionOAuthClientID, visionOAuthRedirectURL string
 	pluginOAuthClientID, pluginOAuthRedirectURL                                                                                              string
 	knowledgeEmbeddingModel, knowledgeEmbeddingRevision                                                                                      string
 	aiIssuer, aiClientID, aiClientSecret, aiAudience                                                                                         string
@@ -95,6 +96,8 @@ func main() {
 		panic(err)
 	}
 	cfg.mode, cfg.addr, cfg.environment = runtime.Mode, runtime.Address, runtime.Environment
+	cfg.visionOAuthClientID = strings.TrimSpace(os.Getenv("AGENTBOT_VISION_OAUTH_CLIENT_ID"))
+	cfg.visionOAuthRedirectURL = strings.TrimSpace(os.Getenv("AGENTBOT_VISION_OAUTH_REDIRECT_URL"))
 	cfg.pluginOAuthClientID = strings.TrimSpace(agentBotEnv("CIATTO_BOT_PLUGIN_OAUTH_CLIENT_ID"))
 	cfg.pluginOAuthRedirectURL = strings.TrimSpace(agentBotEnv("CIATTO_BOT_PLUGIN_OAUTH_REDIRECT_URL"))
 	cfg.dataDir = envOr("CIATTO_BOT_DATA_DIR", defaultDataDir())
