@@ -1,0 +1,9 @@
+# Local Plugável vision adapter
+
+Candidate for the trusted local AgentBot host, not a remote/cloud feature. Use the existing Bridge.CreateLocalVisionSession only after the embedding application independently authenticates the owner, device and conversation, resolves Core delegation and obtains explicit consent for the exact model, question and Router destination. The host must supply a verified installed absolute path to the Plugável worker. No remote request may deserialize LocalVisionApproval, choose the executable or supply the proof/bearer. Existing pairing and extension command queues remain unchanged. No production call site is enabled.
+
+The local bridge owns a one-shot 60-second approval, cancels its child process when the session closes, and consumes the grant before I/O. The worker receives the grant via an anonymous stdin pipe, never argv or environment credentials. Only one text result is accepted. Go/Rust temporary buffers are cleared where practical; this is not a guarantee of whole-process memory erasure. Agent results may be retained by the normal conversation policy; provider/transport retention is separate. No raw frame in the MCP result. An uncertain delivery must not be retried automatically.
+
+Samsung lab: existing bridge tests, local isolation, close cancellation and real loopback HTTP MCP-to-Rust process negative contract all PASS (5 tests). The last case sends a synthetic disallowed model alias and is rejected before network access, then replay is denied. Seven isolated Rust library tests and worker compilation passed. No real browser capture, valid external inference or Core binding test. For the opt-in process contract test, set PLUGAVEL_TEST_WORKER only to a locally compiled verified test worker path. No real credentials.
+
+Companion Plugável PR #156; native host Ops PR #1181.

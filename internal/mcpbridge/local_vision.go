@@ -23,19 +23,19 @@ const maxVisionReply = 256 * 1024
 // The host owns the actual Core identity and pairing checks.
 type LocalVisionApproval struct {
 	Proof, RouterBearer, Model, Question string
-	ExpiresAt time.Time
+	ExpiresAt                            time.Time
 }
 
 type visionWorker func(context.Context, []byte) (ToolResult, error)
 
 type localVision struct {
-	mu sync.Mutex
-	wire []byte
+	mu      sync.Mutex
+	wire    []byte
 	expires time.Time
-	cancel context.CancelFunc
-	timer *time.Timer
-	closed bool
-	run visionWorker
+	cancel  context.CancelFunc
+	timer   *time.Timer
+	closed  bool
+	run     visionWorker
 }
 
 // CreateLocalVisionSession adds a one-use local vision tool to the existing
@@ -86,16 +86,17 @@ func (b *Bridge) CreateLocalVisionSession(opts SessionOptions, approved LocalVis
 	})
 }
 
-type boundedVisionReply struct { data []byte }
+type boundedVisionReply struct{ data []byte }
+
 func (w *boundedVisionReply) Write(p []byte) (int, error) {
 	if len(p) > maxVisionReply-len(w.data) {
 		return 0, errors.New("vision reply too large")
 	}
-	w.data = append(w.data,p...)
+	w.data = append(w.data, p...)
 	return len(p), nil
 }
 
-func (b *Bridge) createLocalVisionSession(opts SessionOptions, approved LocalVisionApproval, worker visionWorker) (*Session,error) {
+func (b *Bridge) createLocalVisionSession(opts SessionOptions, approved LocalVisionApproval, worker visionWorker) (*Session, error) {
 	now := time.Now()
 	if worker == nil || approved.ExpiresAt.After(now.Add(time.Minute)) || !approved.ExpiresAt.After(now) ||
 		len(approved.Proof) != 64 || len(approved.RouterBearer) == 0 || len(approved.RouterBearer) > 8192 ||
@@ -113,30 +114,32 @@ func (b *Bridge) createLocalVisionSession(opts SessionOptions, approved LocalVis
 		}
 	}
 	wire, err := json.Marshal(struct {
-		Proof string `json:"proof"`
-		Bearer string `json:"bearer"`
-		Model string `json:"model"`
+		Proof    string `json:"proof"`
+		Bearer   string `json:"bearer"`
+		Model    string `json:"model"`
 		Question string `json:"question"`
-		Expires int64 `json:"expires_at_ms"`
-	}{approved.Proof,approved.RouterBearer,approved.Model,approved.Question,approved.ExpiresAt.UnixMilli()})
+		Expires  int64  `json:"expires_at_ms"`
+	}{approved.Proof, approved.RouterBearer, approved.Model, approved.Question, approved.ExpiresAt.UnixMilli()})
 	if err != nil || len(wire) > maxVisionWire {
 		clear(wire)
 		return nil, errors.New("invalid local vision approval")
 	}
-	v := &localVision{wire: wire,expires:approved.ExpiresAt,run:worker}
+	v := &localVision{wire: wire, expires: approved.ExpiresAt, run: worker}
 	v.mu.Lock()
 	v.timer = time.AfterFunc(time.Until(v.expires), v.close)
 	v.mu.Unlock()
-	opts.Tools = append(append([]ToolSpec(nil), opts.Tools...),ToolSpec{
-		Name:localVisionTool, Direct:true,
-		Description:"Analyze one fresh frame of the locally approved browser session using the preapproved model and question. One use; returns text only.",
-		InputSchema:json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
-		Handler:v.call,
+	opts.Tools = append(append([]ToolSpec(nil), opts.Tools...), ToolSpec{
+		Name: localVisionTool, Direct: true,
+		Description: "Analyze one fresh frame of the locally approved browser session using the preapproved model and question. One use; returns text only.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
+		Handler:     v.call,
 	})
 	opts.onClose = v.close
-	session,err := b.CreateSession(opts)
-	if err != nil {v.close()}
-	return session,err
+	session, err := b.CreateSession(opts)
+	if err != nil {
+		v.close()
+	}
+	return session, err
 }
 
 func (v *localVision) close() {
@@ -145,30 +148,34 @@ func (v *localVision) close() {
 	v.closed = true
 	clear(v.wire)
 	v.wire = nil
-	if v.timer != nil {v.timer.Stop()}
-	if v.cancel != nil {v.cancel()}
+	if v.timer != nil {
+		v.timer.Stop()
+	}
+	if v.cancel != nil {
+		v.cancel()
+	}
 }
 
-func (v *localVision) call(ctx context.Context, args json.RawMessage) (ToolResult,error) {
+func (v *localVision) call(ctx context.Context, args json.RawMessage) (ToolResult, error) {
 	var obj map[string]json.RawMessage
-	if len(args)>1024 || json.Unmarshal(args,&obj)!=nil || obj==nil || len(obj)!=0 {
-		return TextResult("invalid_arguments",nil,true),nil
+	if len(args) > 1024 || json.Unmarshal(args, &obj) != nil || obj == nil || len(obj) != 0 {
+		return TextResult("invalid_arguments", nil, true), nil
 	}
 	v.mu.Lock()
-	if v.closed || len(v.wire)==0 || !time.Now().Before(v.expires) {
+	if v.closed || len(v.wire) == 0 || !time.Now().Before(v.expires) {
 		v.mu.Unlock()
-		return TextResult("consent_required",nil,true),nil
+		return TextResult("consent_required", nil, true), nil
 	}
-	wire:=v.wire
-	v.wire=nil // consume before dispatch; no retry even on ambiguous completion
-	callCtx,cancel:=context.WithDeadline(ctx,v.expires)
-	v.cancel=cancel
+	wire := v.wire
+	v.wire = nil // consume before dispatch; no retry even on ambiguous completion
+	callCtx, cancel := context.WithDeadline(ctx, v.expires)
+	v.cancel = cancel
 	v.mu.Unlock()
 	defer clear(wire)
 	defer cancel()
-	result,err:=v.run(callCtx,wire)
-	if err!=nil || callCtx.Err()!=nil {
-		return TextResult("delivery_uncertain_no_retry",nil,true),nil
+	result, err := v.run(callCtx, wire)
+	if err != nil || callCtx.Err() != nil {
+		return TextResult("delivery_uncertain_no_retry", nil, true), nil
 	}
-	return result,nil
+	return result, nil
 }

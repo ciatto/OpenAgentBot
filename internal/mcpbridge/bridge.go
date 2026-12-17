@@ -23,7 +23,7 @@ type SessionOptions struct {
 	SessionName string
 	Tools       []ToolSpec
 	ToolTimeout time.Duration
-	onClose func()
+	onClose     func()
 }
 
 // Session represents an active authenticated loopback MCP route.
@@ -47,7 +47,7 @@ type route struct {
 	sessionID   string
 	catalog     *catalog
 	toolTimeout time.Duration
-	onClose func()
+	onClose     func()
 }
 
 // Bridge runs a loopback-only HTTP Streamable MCP server (127.0.0.1:<ephemeral>)
@@ -125,7 +125,7 @@ func (b *Bridge) CreateSession(opts SessionOptions) (*Session, error) {
 		sessionID:   sessID,
 		catalog:     newCatalog(opts.Tools),
 		toolTimeout: timeout,
-		onClose: opts.onClose,
+		onClose:     opts.onClose,
 	}
 	return &Session{
 		Name:   name,
