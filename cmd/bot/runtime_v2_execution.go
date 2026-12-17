@@ -47,7 +47,7 @@ func (a *application) executeTaskV2(parent context.Context, t task) {
 	var runErr error
 	useUnified := t.ProviderID == unifiedProviderID || targetBot.ProviderID == unifiedProviderID
 	if useUnified {
-		verification, runErr = a.runUnifiedTask(ctx,t,targetBot)
+		verification, runErr = a.runUnifiedTask(ctx, t, targetBot)
 	} else if useV3 {
 		verification, runErr = a.executeTaskV3(ctx, t, targetBot)
 	} else {
