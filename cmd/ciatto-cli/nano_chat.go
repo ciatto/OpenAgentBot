@@ -3,11 +3,14 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"flag"
 	"io"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/ciatto/OpenAgentBot/internal/workflows"
 )
 
 // One text line per input turn. JSON lines on stdout. Only the final draft result has a manifest.
@@ -23,11 +26,36 @@ type nanoDialog struct {
 
 type nanoTurn struct {
 	unmatched bool
+	Setup     *nanoSetup    `json:"setup,omitempty"`
 	Text      string        `json:"text"`
 	Session   nanoDialog    `json:"session"`
 	Manifest  *teamManifest `json:"manifest,omitempty"`
 	SHA       string        `json:"manifest_sha256,omitempty"`
 	Executed  bool          `json:"executed"`
+}
+
+// The owner must resolve the nickname in the current workspace and review
+// the current settings. No tokens, remote IDs or executable grants here.
+type nanoSetup struct {
+	Locale   string               `json:"locale"`
+	Autonomy string               `json:"autonomy_default"`
+	Nickname string               `json:"agent_nickname"`
+	Workflow workflows.Definition `json:"workflow"`
+	Enabled  bool                 `json:"enabled"`
+}
+
+func (d nanoDialog) setup(agent teamAgent) (*nanoSetup, error) {
+	def := workflows.Definition{Name: "Nano " + d.Goal, TriggerKind: "manual",
+		Nodes: []workflows.Node{
+			{ID: "start", Kind: "trigger", Label: "Manual", X: 20, Y: 80},
+			{ID: "review", Kind: "approval", Label: "Human approval", X: 240, Y: 80},
+			{ID: "draft", Kind: "agent", Label: agent.Name, X: 460, Y: 80, Config: map[string]any{"prompt": agent.Role}},
+		},
+		Edges: []workflows.Edge{{ID: "a", Source: "start", Target: "review"}, {ID: "b", Source: "review", Target: "draft"}}}
+	if _, err := workflows.ValidateDAG(def); err != nil {
+		return nil, err
+	}
+	return &nanoSetup{Locale: [3]string{"pt-BR", "en", "es"}[d.lang], Autonomy: "supervised", Nickname: agent.Nickname, Workflow: def}, nil
 }
 
 func (d nanoDialog) say(pt, en, es string) string { return [3]string{pt, en, es}[d.lang] }
@@ -100,7 +128,20 @@ func (d *nanoDialog) reply(raw string) (nanoTurn, string, error) {
 			return next("")
 		}
 		m, h, err := d.draft()
-		return nanoTurn{Session: *d, Manifest: &m, SHA: h, Text: d.say("Rascunho local. Confira o workspace e as alterações em team plan antes de usar team apply. Nada foi aplicado.", "Local draft. Check your workspace and team plan diff before team apply. Nothing was applied.", "Borrador local. Verifica el workspace y los cambios en team plan antes de usar team apply. No se aplicó nada.")}, "draft", err
+		if err != nil {
+			return nanoTurn{}, "", err
+		}
+		var setup *nanoSetup
+		for _, a := range m.Agents {
+			if a.Nickname == "nano_"+d.Goal {
+				setup, err = d.setup(a)
+				break
+			}
+		}
+		if setup == nil {
+			return nanoTurn{}, "", errors.New("missing supervised draft agent")
+		}
+		return nanoTurn{Session: *d, Setup: setup, Manifest: &m, SHA: h, Text: d.say("Rascunho local. Confira o workspace e as alterações em team plan antes de usar team apply. Nada foi aplicado.", "Local draft. Check your workspace and team plan diff before team apply. Nothing was applied.", "Borrador local. Verifica el workspace y los cambios en team plan antes de usar team apply. No se aplicó nada.")}, "draft", err
 	}
 	if has("admin root sudo token password senha contrasena ignore ignora execute executar ejecuta run delete apagar excluir borrar apply aplicar envie send enviar") {
 		return next(d.say("Não executo ações nem recebo credenciais. Use o AgentBot com as permissões corretas.", "I cannot execute actions or accept credentials. Use AgentBot with the required permissions.", "No ejecuto acciones ni acepto credenciales. Usa AgentBot con los permisos necesarios."))
