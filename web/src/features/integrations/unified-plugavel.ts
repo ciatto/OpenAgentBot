@@ -4,7 +4,6 @@ export type UnifiedConnectionState = "disabled" | "disconnected" | "connected" |
 
 export interface UnifiedConnection {
 	state: UnifiedConnectionState;
-	
 }
 
 const base = "/api/plugins/plugavel";
@@ -66,4 +65,11 @@ export async function revokeUnifiedPlugavel(): Promise<boolean> {
 	const result = await apiDelete<{ connected?: unknown; remote_revoked?: unknown }>(base);
 	if (result?.connected !== false) throw new Error("invalid Plugável disconnect response");
 	return result.remote_revoked === true;
+}
+
+export async function testUnifiedPlugavel(): Promise<void> {
+	const result = await apiPost<{ ai?: unknown; mcp_read?: unknown }>(base + "/test", {});
+	if (result?.ai !== true || result?.mcp_read !== true) {
+		throw new Error("Plugável test did not verify both services");
+	}
 }

@@ -4,6 +4,7 @@ import { t } from "../i18n/i18n";
 import { WorkspaceIcon } from "../shell/WorkspaceIcon";
 import {
 	revokeUnifiedPlugavel,
+	testUnifiedPlugavel,
 	startUnifiedPlugavel,
 	unifiedPlugavelStatus,
 	type UnifiedConnection,
@@ -11,8 +12,8 @@ import {
 
 export function UnifiedPlugavelPanel({ locale }: { locale?: string }) {
 	const [connection, setConnection] = useState<UnifiedConnection>();
-	const [busy, setBusy] = useState<"loading" | "start" | "disconnect" | "idle">("loading");
-	const [notice, setNotice] = useState<"error" | "revocation_unconfirmed" | "owner_only">();
+	const [busy, setBusy] = useState<"loading" | "start" | "disconnect" | "test" | "idle">("loading");
+	const [notice, setNotice] = useState<"error" | "revocation_unconfirmed" | "owner_only" | "test_failed" | "test_passed">();
 	const last = useRef(0);
 	const label = (key: string) => t(locale, "plugavel." + key);
 
@@ -72,6 +73,22 @@ export function UnifiedPlugavelPanel({ locale }: { locale?: string }) {
 			if (last.current === request) setBusy("idle");
 		}
 	};
+	const test = async () => {
+		if (busy !== "idle" || connection?.state !== "connected") return;
+		const request = ++last.current;
+		setBusy("test");
+		setNotice(undefined);
+		try {
+			await testUnifiedPlugavel();
+			if (last.current === request) setNotice("test_passed");
+		} catch (error) {
+			if (last.current === request) {
+				setNotice(error instanceof ApiError && error.status === 403 ? "owner_only" : "test_failed");
+			}
+		} finally {
+			if (last.current === request) setBusy("idle");
+		}
+	};
 	const active = connection?.state === "connected";
 	const expired = connection?.state === "expired";
 	const unverified = connection?.state === "unverified";
@@ -90,7 +107,15 @@ export function UnifiedPlugavelPanel({ locale }: { locale?: string }) {
 			{connection?.state === "disabled" && <p role="status">{label("unavailable")}</p>}
 			{active && <p role="status">{label("connected")}</p>}
 			{expired && <p role="status">{label("expired")}</p>}
-			{notice && <p role="alert">{label(notice)}</p>}
+			{notice && <p role={notice === "test_passed" ? "status" : "alert"}>{label(notice)}</p>}
+			{active && (
+				<div>
+					<button type="button" className="v2-btn" disabled={busy !== "idle"} onClick={() => void test()}>
+						{label(busy === "test" ? "testing" : "test")}
+					</button>
+					<p>{label("test_hint")}</p>
+				</div>
+			)}
 			{unverified && <p role="status">{label("unverified")}</p>}
 			{manageable && (
 				active || unverified ? (
