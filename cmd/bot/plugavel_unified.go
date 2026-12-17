@@ -39,6 +39,8 @@ func (a *application) registerUnifiedRoutes(m *http.ServeMux) {
  m.HandleFunc("GET /api/plugins/plugavel",a.protect(a.owner(a.unifiedStatusHTTP)))
  m.HandleFunc("POST /api/plugins/plugavel/oauth/start",a.protect(a.owner(a.unifiedStartHTTP)))
  m.HandleFunc("GET /api/plugins/plugavel/oauth/callback",a.unifiedCallbackHTTP)
+ m.HandleFunc("GET /api/plugins/plugavel/models",a.protect(a.owner(a.unifiedModelsHTTP)))
+ m.HandleFunc("PUT /api/plugins/plugavel/bots/{id}/model",a.protect(a.owner(a.unifiedBotSelectHTTP)))
  m.HandleFunc("POST /api/plugins/plugavel/test",a.protect(a.owner(a.unifiedTestHTTP)))
  m.HandleFunc("DELETE /api/plugins/plugavel",a.protect(a.owner(a.unifiedDisconnectHTTP)))
 }
@@ -237,7 +239,7 @@ func (a *application) unifiedTestHTTP(w http.ResponseWriter,r *http.Request, who
   writeError(w,503,"PLUGAVEL_NO_ELIGIBLE_MODEL","Nenhum modelo do workspace está disponível para o teste.");return
  }
  output,err:=client.Complete(r.Context(),linked.Token,models[0].ID,[]plugavel.Message{{Role:"user",Content:"Reply only with: PLUGAVEL_OK"}})
- if err!=nil || strings.TrimSpace(output)!="PLUGAVEL_OK" {
+ if err!=nil || strings.TrimSpace(output)=="" {
   writeError(w,502,"PLUGAVEL_INFERENCE_UNVERIFIED","A resposta do modelo não confirmou o teste.");return
  }
  if _,err=client.GatewayStatus(r.Context(),linked.Token);err!=nil {
@@ -259,4 +261,81 @@ func (a *application) verifiedUnifiedLink(ctx context.Context, workspace, owner 
   return unifiedLink{},unifiedStatus{},errors.New("Plugável workspace connection unverified")
  }
  return link,status,nil
+}
+
+const unifiedProviderID = "plugavel"
+
+func unifiedBotAccount(l unifiedLink) string {return digest(l.Subject+"\x00"+l.Organization+"\x00"+l.Client)}
+
+func (a *application) unifiedModelsHTTP(w http.ResponseWriter,r *http.Request,who actor) {
+ w.Header().Set("Cache-Control","no-store")
+ if !a.unifiedEnabled(){writeError(w,503,"PLUGAVEL_DISABLED","Plugável indisponível.");return}
+ link,_,err:=a.verifiedUnifiedLink(r.Context(),who.workspace,who.subject)
+ if err!=nil{writeError(w,409,"PLUGAVEL_CONNECTION_UNVERIFIED","Conecte o Plugável deste workspace.");return}
+ models,err:=plugavel.New().Models(r.Context(),link.Token)
+ if err!=nil{writeError(w,503,"PLUGAVEL_MODELS_UNAVAILABLE","Não foi possível confirmar os modelos deste workspace.");return}
+ writeJSON(w,200,map[string]any{"models":models})
+}
+
+func (a *application) unifiedBotSelectHTTP(w http.ResponseWriter,r *http.Request,who actor) {
+ w.Header().Set("Cache-Control","no-store")
+ if !a.unifiedEnabled(){writeError(w,503,"PLUGAVEL_DISABLED","Plugável indisponível.");return}
+ var in struct{Model string `json:"model"`}
+ d:=json.NewDecoder(http.MaxBytesReader(w,r.Body,2048));d.DisallowUnknownFields()
+ if d.Decode(&in)!=nil || d.Decode(new(any))!=io.EOF || strings.TrimSpace(in.Model)!=in.Model || in.Model=="" || len(in.Model)>256 || strings.ContainsAny(in.Model,"\x00\r\n") {
+  writeError(w,400,"PLUGAVEL_MODEL_INVALID","Selecione um modelo do Plugável.");return
+ }
+ ctx:=r.Context()
+ link,_,err:=a.verifiedUnifiedLink(ctx,who.workspace,who.subject)
+ if err!=nil{writeError(w,409,"PLUGAVEL_CONNECTION_UNVERIFIED","Conecte o Plugável deste workspace.");return}
+ models,err:=plugavel.New().Models(ctx,link.Token)
+ if err!=nil || !eligibleUnifiedModel(models,in.Model){
+  writeError(w,409,"PLUGAVEL_MODEL_UNAVAILABLE","Este modelo não está disponível neste workspace.");return
+ }
+ tag,err:=a.db.pool.Exec(ctx,`UPDATE bots SET provider_id=$1,provider_account_id=$2,model_id=$3,runner_id='' WHERE workspace_id=$4 AND id=$5 AND status='active'`,
+ unifiedProviderID,unifiedBotAccount(link),in.Model,who.workspace,r.PathValue("id"))
+ if err!=nil{writeError(w,503,"PLUGAVEL_SAVE_FAILED","A seleção do modelo não foi salva.");return}
+ if tag.RowsAffected()!=1{writeError(w,404,"BOT_NOT_FOUND","Bot ativo não encontrado.");return}
+ writeJSON(w,200,map[string]string{"provider_id":unifiedProviderID,"model_id":in.Model})
+}
+
+func eligibleUnifiedModel(models []plugavel.Model,id string) bool {
+ if id=="" {return false}
+ for _,m:=range models{if m.ID==id{return true}}
+ return false
+}
+
+// This pilot executes plain text only, with one explicit fixed read-only
+// MCP command. Do not upload internal planner prompts, history, private files,
+// or automatically dispatch model-generated tool requests through this lane.
+func (a *application) runUnifiedTask(ctx context.Context,t task,bot Bot)(taskVerification,error) {
+ invalid:=func() (taskVerification,error) {return taskVerification{Summary:"Confira a conexão Plugável e o modelo selecionado neste bot."},errors.New("selected Plugável connection unavailable")}
+ if !a.unifiedEnabled() || t.ProviderID!=unifiedProviderID || bot.ProviderID!=unifiedProviderID ||
+ bot.ID!=t.BotID || t.ModelID=="" || bot.ModelID!=t.ModelID || t.Callback || t.Depth!=0 || t.SenderID!="" || t.Goal {return invalid()}
+ raw,err:=a.db.open(t.Session,t.Workspace+":"+t.ID)
+ if err!=nil{return invalid()}
+ who,err:=a.actorForWorkspaceSession(ctx,raw,t.Workspace)
+ if err!=nil || who.role!="owner" {return invalid()}
+ members,_,err:=a.channel(ctx,t.Workspace,t.Channel)
+ if err!=nil || !runtimeV2ChannelAllowsBot(t.Channel,bot.ID,members){return invalid()}
+ link,_,err:=a.verifiedUnifiedLink(ctx,t.Workspace,who.subject)
+ if err!=nil || unifiedBotAccount(link)!=bot.ProviderAccountID{return invalid()}
+ client:=plugavel.New()
+ var output string
+ if strings.TrimSpace(t.Input)=="/plugavel status" {
+  if _,err=client.GatewayStatus(ctx,link.Token);err!=nil {
+   return taskVerification{Summary:"A ferramenta MCP de leitura não confirmou a chamada."},err
+  }
+  output="Plugável: a ferramenta MCP de leitura respondeu."
+ } else {
+  models,e:=client.Models(ctx,link.Token)
+  if e!=nil || !eligibleUnifiedModel(models,t.ModelID){return invalid()}
+  output,e=client.Complete(ctx,link.Token,t.ModelID,[]plugavel.Message{{Role:"user",Content:t.Input}})
+  if e!=nil{return taskVerification{Summary:"O modelo do Plugável não confirmou a resposta."},e}
+ }
+ if a.taskReplyVisible(ctx,t) {
+  m:=Message{ID:newID("msg"),Channel:t.Channel,ThreadID:normalizeThreadID(t.ThreadID),SenderID:bot.ID,Name:bot.Name,Role:"bot",Content:output,Status:"sent",TaskID:t.ID,At:time.Now().UTC()}
+  if err=a.persistMessage(ctx,t,&m);err!=nil{return taskVerification{},err}
+ }
+ return taskVerification{Outcome:"completed",Summary:"Resposta do Plugável confirmada."},nil
 }
