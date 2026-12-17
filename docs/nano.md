@@ -80,3 +80,11 @@ Review the supervised agents, sector and team with team validate and team plan
 before a separately authorized team apply. The dialogue keeps state in memory
 and cannot grant capabilities, change workspaces or create workflows.
 See [the reproducible benchmark](nano-inference.md) for measurement scope.
+
+The draft also supplies a separate setup proposal with a supervised default,
+locale, agent nickname and a validated manual workflow. A workspace owner
+must review it, preserve existing settings, resolve the actual agent ID in
+that workspace and save the workflow disabled. The team manifest alone
+does not change settings or workflows. TestNanoSetupRuntime demonstrates
+these separate decisions through the existing handlers using an isolated
+database and NANO_TEST_CLI set to the absolute path to a fresh CLI build.
