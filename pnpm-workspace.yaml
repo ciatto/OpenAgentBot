@@ -24,7 +24,9 @@ onlyBuiltDependencies:
 overrides:
   # Mammoth and plist allow an @xmldom/xmldom inside GHSA-x4fp-j954-r2f4 (crafted end tags spin the parser).
   "@xmldom/xmldom": 0.8.15
-  dompurify: 3.4.17
+  dompurify: 3.5.1
+  cross-spawn: 7.1.2
+  tar: 8.1.9
   fast-uri: 3.1.9
   source-map-js: 1.2.2
   # The Claude engine always gives the official Claude Agent SDK the person's own installed `claude`

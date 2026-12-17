@@ -118,6 +118,13 @@ describe("the connector replacing itself", () => {
     expect(f.docker.container("mausbot-connector-next")).toBeNull();
   });
 
+  it("preserves the installed connector user when replacing the image", async () => {
+    const f = await fixture();
+    const current = (await f.docker.containerInspect("mausbot-connector"))!;
+    current.Config.User = "0:0";
+    expect(successorSpec(current, NEW, "instance-new").User).toBe("0:0");
+  });
+
   it("an old connector started again mid-update waits for the outcome, and stands down only while the new one runs", async () => {
     const f = await fixture();
     const candidate = successorSpec((await f.docker.containerInspect("mausbot-connector"))!, NEW, "instance-new");

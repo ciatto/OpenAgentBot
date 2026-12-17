@@ -48,6 +48,7 @@ export function successorSpec(current: ContainerInfo, image: string, instance: s
   for (const key of HOST_CONFIG_KEYS) if (current.HostConfig[key] !== undefined && current.HostConfig[key] !== null) hostConfig[key] = current.HostConfig[key];
   return {
     Image: image,
+    ...(current.Config.User ? { User: current.Config.User } : {}),
     Env: [...env, `${INSTANCE_ENV}=${instance}`, `${IMAGE_ENV}=${image}`],
     ...(current.Config.Cmd ? { Cmd: current.Config.Cmd } : {}),
     Labels: { ...current.Config.Labels, [LABELS.instance]: instance, [LABELS.role]: "connector" },

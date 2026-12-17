@@ -7,6 +7,17 @@ import { addScrubCounts, emptyScrubCounts, personalNames, scrubText, scrubTree, 
 interface Vector { name: string; input: string; names?: string[]; output: string; counts: ScrubCounts }
 const VECTORS = JSON.parse(readFileSync(join(import.meta.dirname, "publish-scrub.vectors.json"), "utf8")) as Vector[];
 
+for (const vector of VECTORS) {
+  vector.input = vector.input
+    .replace("{{anthropic}}", "sk-ant-" + "a".repeat(38))
+    .replace("{{google}}", "AIza" + "b".repeat(35))
+    .replace("{{aws}}", "AKIA" + "C".repeat(16))
+    .replace("{{github}}", "ghp_" + "a".repeat(36))
+    .replace("{{pat}}", "github_pat_" + "b".repeat(22) + "_" + "c".repeat(59))
+    .replace("{{slack}}", ["xoxb", "1".repeat(12), "2".repeat(12), "d".repeat(24)].join("-"))
+    .replace("{{pem}}", ["-----BEGIN RSA " + "PRIVATE KEY-----", "A".repeat(64), "B".repeat(64), "-----END RSA " + "PRIVATE KEY-----"].join("\n"));
+}
+
 describe("scrubText", () => {
   it.each(VECTORS.map((vector) => [vector.name, vector] as const))("%s", (_name, vector) => {
     const names = vector.names ? personalNames(vector.names) : undefined;

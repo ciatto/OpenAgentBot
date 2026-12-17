@@ -18,6 +18,6 @@ RUN printf '#!/bin/sh\nexec node --disable-warning=ExperimentalWarning /app/src/
   && chmod -R go-w /app \
   && mausbot-connector version
 ENV NODE_ENV=production
-USER root
+USER node
 ENTRYPOINT ["mausbot-connector"]
 CMD ["run"]

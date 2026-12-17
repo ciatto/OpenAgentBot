@@ -30,7 +30,7 @@ export interface ContainerInfo {
   /** The id of the image the container was made from. */
   Image?: string;
   Created: string;
-  Config: { Image: string; Env: string[] | null; Labels: Record<string, string> | null; Cmd: string[] | null; Entrypoint: string[] | null };
+  Config: { Image: string; User?: string; Env: string[] | null; Labels: Record<string, string> | null; Cmd: string[] | null; Entrypoint: string[] | null };
   HostConfig: Record<string, unknown>;
   State: { Status: string; Running: boolean; Paused: boolean; Restarting: boolean; ExitCode: number; StartedAt: string; FinishedAt: string; Error?: string };
   Mounts: { Type: string; Name?: string; Source: string; Destination: string }[] | null;

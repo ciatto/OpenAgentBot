@@ -318,6 +318,7 @@ start_connector() {
     set -- "$@" -e MAUSBOT_MODE=customer-run -v "$UPDATE_DIR:/var/lib/mausbot/update"
   fi
   docker run -d --name "$CONNECTOR" --restart unless-stopped --network host \
+    --user 0:0 \
     --security-opt no-new-privileges=true --cap-drop ALL --read-only --tmpfs /tmp \
     -v /var/run/docker.sock:/var/run/docker.sock -v "$STATE_VOLUME:/state" -v "$ETC_DIR:/etc/mausbot:ro" -v "$AUDIT_DIR:/var/log/mausbot" \
     --log-opt max-size=10m --log-opt max-file=3 \
