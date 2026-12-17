@@ -14,8 +14,10 @@ type VisionTaskBinding struct {
 }
 
 func (b VisionTaskBinding) valid() bool {
-	for _, v := range []string{b.Workspace,b.Subject,b.Session,b.Task,b.Agent,b.Channel,b.Thread} {
-		if len(v)==0 || len(v)>512 {return false}
+	for _, v := range []string{b.Workspace, b.Subject, b.Session, b.Task, b.Agent, b.Channel, b.Thread} {
+		if len(v) == 0 || len(v) > 512 {
+			return false
+		}
 	}
 	return true
 }
@@ -24,41 +26,54 @@ func (b VisionTaskBinding) valid() bool {
 // task's real MCP session. Only in-process trusted callers may register.
 // No HTTP endpoints, DB persistence, shared credentials or ambient device access.
 type BoundVisionRegistry struct {
-	mu sync.Mutex
+	mu      sync.Mutex
 	pending map[VisionTaskBinding]*pendingVision
 }
 
 type pendingVision struct {
-	approval LocalVisionApproval
+	approval   LocalVisionApproval
 	executable string
-	verify func(context.Context) error
-	timer *time.Timer
+	verify     func(context.Context) error
+	timer      *time.Timer
 }
 
 func (p *pendingVision) clear() {
-	p.approval=LocalVisionApproval{}
-	p.executable=""
-	p.verify=nil
-	if p.timer!=nil {p.timer.Stop()}
+	p.approval = LocalVisionApproval{}
+	p.executable = ""
+	p.verify = nil
+	if p.timer != nil {
+		p.timer.Stop()
+	}
 }
 
 func (r *BoundVisionRegistry) Stage(ctx context.Context, binding VisionTaskBinding, approval LocalVisionApproval, executable string, verify func(context.Context) error) error {
-	now:=time.Now()
-	if !binding.valid() || verify==nil || executable=="" || !approval.ExpiresAt.After(now) || approval.ExpiresAt.After(now.Add(time.Minute)) {
+	now := time.Now()
+	if !binding.valid() || verify == nil || executable == "" || !approval.ExpiresAt.After(now) || approval.ExpiresAt.After(now.Add(time.Minute)) {
 		return errors.New("invalid bound vision approval")
 	}
-	if err:=verify(ctx);err!=nil || ctx.Err()!=nil {return errors.New("vision authority unavailable")}
+	if err := verify(ctx); err != nil || ctx.Err() != nil {
+		return errors.New("vision authority unavailable")
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !approval.ExpiresAt.After(time.Now()) {return errors.New("vision approval expired")}
-	if r.pending==nil {r.pending=make(map[VisionTaskBinding]*pendingVision)}
-	if len(r.pending)>=32 || r.pending[binding]!=nil {return errors.New("vision approval already staged or capacity reached")}
-	p:=&pendingVision{approval:approval,executable:executable,verify:verify}
-	r.pending[binding]=p
-	p.timer=time.AfterFunc(time.Until(approval.ExpiresAt),func(){
+	if !approval.ExpiresAt.After(time.Now()) {
+		return errors.New("vision approval expired")
+	}
+	if r.pending == nil {
+		r.pending = make(map[VisionTaskBinding]*pendingVision)
+	}
+	if len(r.pending) >= 32 || r.pending[binding] != nil {
+		return errors.New("vision approval already staged or capacity reached")
+	}
+	p := &pendingVision{approval: approval, executable: executable, verify: verify}
+	r.pending[binding] = p
+	p.timer = time.AfterFunc(time.Until(approval.ExpiresAt), func() {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		if r.pending[binding]==p {delete(r.pending,binding);p.clear()}
+		if r.pending[binding] == p {
+			delete(r.pending, binding)
+			p.clear()
+		}
 	})
 	return nil
 }
@@ -66,20 +81,28 @@ func (r *BoundVisionRegistry) Stage(ctx context.Context, binding VisionTaskBindi
 func (r *BoundVisionRegistry) Revoke(binding VisionTaskBinding) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if p:=r.pending[binding];p!=nil {delete(r.pending,binding);p.clear()}
+	if p := r.pending[binding]; p != nil {
+		delete(r.pending, binding)
+		p.clear()
+	}
 }
 
 // CreateTaskSession consumes a matching approval exactly once; missing
 // consent leaves the ordinary task session unchanged. Revalidation runs
 // again inside the tool handler before the worker is started.
-func (r *BoundVisionRegistry) CreateTaskSession(b *Bridge, opts SessionOptions, binding VisionTaskBinding) (*Session,error) {
+func (r *BoundVisionRegistry) CreateTaskSession(b *Bridge, opts SessionOptions, binding VisionTaskBinding) (*Session, error) {
 	r.mu.Lock()
-	p:=r.pending[binding]
-	if p==nil {r.mu.Unlock();return b.CreateSession(opts)}
-	delete(r.pending,binding)
-	approved, executable, verify:=p.approval,p.executable,p.verify
+	p := r.pending[binding]
+	if p == nil {
+		r.mu.Unlock()
+		return b.CreateSession(opts)
+	}
+	delete(r.pending, binding)
+	approved, executable, verify := p.approval, p.executable, p.verify
 	p.clear()
 	r.mu.Unlock()
-	if !approved.ExpiresAt.After(time.Now()) {return b.CreateSession(opts)}
-	return b.createVerifiedVisionSession(opts,approved,executable,verify)
+	if !approved.ExpiresAt.After(time.Now()) {
+		return b.CreateSession(opts)
+	}
+	return b.createVerifiedVisionSession(opts, approved, executable, verify)
 }
