@@ -39,6 +39,7 @@ func (a *application) registerUnifiedRoutes(m *http.ServeMux) {
  m.HandleFunc("GET /api/plugins/plugavel",a.protect(a.owner(a.unifiedStatusHTTP)))
  m.HandleFunc("POST /api/plugins/plugavel/oauth/start",a.protect(a.owner(a.unifiedStartHTTP)))
  m.HandleFunc("GET /api/plugins/plugavel/oauth/callback",a.unifiedCallbackHTTP)
+ m.HandleFunc("POST /api/plugins/plugavel/test",a.protect(a.owner(a.unifiedTestHTTP)))
  m.HandleFunc("DELETE /api/plugins/plugavel",a.protect(a.owner(a.unifiedDisconnectHTTP)))
 }
 
@@ -223,4 +224,39 @@ func (a *application) unifiedDisconnectHTTP(w http.ResponseWriter,r *http.Reques
   }
  }
  writeJSON(w,http.StatusOK,map[string]any{"connected":false,"remote_revoked":remote})
+}
+
+func (a *application) unifiedTestHTTP(w http.ResponseWriter,r *http.Request, who actor) {
+ w.Header().Set("Cache-Control","no-store")
+ if !a.unifiedEnabled() { writeError(w,503,"PLUGAVEL_DISABLED","O teste do Plugável está indisponível.");return }
+ linked,status,err:=a.verifiedUnifiedLink(r.Context(),who.workspace,who.subject)
+ if err!=nil {writeError(w,409,"PLUGAVEL_CONNECTION_UNVERIFIED","Conecte novamente o workspace antes de testar.");return}
+ client:=plugavel.New()
+ models,err:=client.Models(r.Context(),linked.Token)
+ if err!=nil || len(models)==0 || strings.TrimSpace(models[0].ID)=="" {
+  writeError(w,503,"PLUGAVEL_NO_ELIGIBLE_MODEL","Nenhum modelo do workspace está disponível para o teste.");return
+ }
+ output,err:=client.Complete(r.Context(),linked.Token,models[0].ID,[]plugavel.Message{{Role:"user",Content:"Reply only with: PLUGAVEL_OK"}})
+ if err!=nil || strings.TrimSpace(output)!="PLUGAVEL_OK" {
+  writeError(w,502,"PLUGAVEL_INFERENCE_UNVERIFIED","A resposta do modelo não confirmou o teste.");return
+ }
+ if _,err=client.GatewayStatus(r.Context(),linked.Token);err!=nil {
+  writeError(w,502,"PLUGAVEL_MCP_UNVERIFIED","O teste da ferramenta de leitura não foi confirmado.");return
+ }
+ writeJSON(w,200,map[string]any{"ai":true,"mcp_read":true,"model":models[0].ID,"organization_id":status.Organization})
+}
+
+// verifiedUnifiedLink is consulted server-side. Persisted values are not
+// taken as proof that the grant or its organization is still active.
+func (a *application) verifiedUnifiedLink(ctx context.Context, workspace, owner string) (unifiedLink,unifiedStatus,error) {
+ var link unifiedLink
+ raw,err:=a.db.Get(ctx,unifiedLinkKey(workspace))
+ if err!=nil || json.Unmarshal([]byte(raw),&link)!=nil || link.Subject!=owner {
+  return unifiedLink{},unifiedStatus{},errors.New("Plugável workspace connection unavailable")
+ }
+ status,_,err:=readUnifiedStatus(ctx,link.Token)
+ if err!=nil || status.Subject!=link.Subject || status.Organization!=link.Organization {
+  return unifiedLink{},unifiedStatus{},errors.New("Plugável workspace connection unverified")
+ }
+ return link,status,nil
 }
