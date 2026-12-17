@@ -67,8 +67,7 @@ describe("container images", () => {
     expect(all.at(-1)!.name).toBe("server");
     expect(all.find(s => s.name === "cloud-home")!.from).toBe("runtime");
     expect(all.find(s => s.name === "server")!.from).toBe("runtime");
-    // the build arg docker-compose.yml passes keeps its name and empty default
-    expect(chain("server")).toContainEqual({ op: "ARG", args: 'ENGINES=""' });
+    expect(chain("server")).toContainEqual({ op: "ARG", args: 'ENGINES="@anthropic-ai/claude-code@2.1.351 @openai/codex@0.178.0"' });
   });
 
   it("puts the browser and the engines beneath the per-commit app files, so a code change leaves them as they were", () => {
@@ -237,7 +236,7 @@ describe("container images", () => {
     // Chrome for Testing has no Linux ARM64 build: an arm64 image takes Debian's Chromium at the same path.
     const runtime = chain("runtime");
     expect(runtime.slice(0, runtime.indexOf(browserRun()))).toContainEqual({ op: "ARG", args: "TARGETARCH" });
-    expect(browserRun().args).toMatch(/if \[ "\$TARGETARCH" = arm64 \]; then .*apt-get install -y --no-install-recommends chromium .*ln -s \/usr\/lib\/chromium\/chromium \/opt\/openmausbot-browser\/chrome; +else .*agent-browser install .*; +fi/);
+    expect(browserRun().args).toMatch(/if \[ "\$TARGETARCH" = arm64 \]; then .*apt-get install -y --no-install-recommends chromium .*ln -s \/usr\/lib\/chromium\/chromium \/opt\/openmausbot-browser\/chrome; +elif .*sha256sum -c - .*; +else .*agent-browser install .*; +fi/);
     // Published for both CPUs; the Cloud home (Fly, amd64) stays as it is.
     const steps = workflow.jobs.publish.steps as { id?: string; uses?: string; with?: Record<string, string> }[];
     const server = steps.findIndex(step => step.uses?.startsWith("docker/build-push-action@") && step.id !== "home");
@@ -322,7 +321,7 @@ describe("container images", () => {
       for (const cli of ["claude", "codex"]) {
         writeFileSync(join(root, cli), `#!/bin/sh\ngrep -qx ${cli} "${root}/broken" && { echo "Missing optional dependency" >&2; exit 1; }\necho ${cli} 1.0\n`, { mode: 0o755 });
       }
-      const result = spawnSync("sh", ["-c", engines.args], {
+      const result = spawnSync("sh", ["-c", engines.args.replaceAll("/tmp/", root + "/")], {
         env: { PATH: `${root}:/usr/bin:/bin`, CLOUD_HOME_ENGINES: packages, ENGINES_CACHE_TAG: "" }, encoding: "utf8",
       });
       const installs = readFileSync(join(root, "npm.log"), "utf8").trim().split("\n");

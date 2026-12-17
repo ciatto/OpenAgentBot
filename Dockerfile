@@ -76,33 +76,44 @@ RUN arch=x64 && if [ "$TARGETARCH" = arm64 ]; then arch=arm64; fi \
   && OMB_DUCKDB_ARCH=$arch node scripts/prepare-duckdb.mjs \
   && mv "dist-native/duckdb/linux-$arch" dist-native/duckdb/target && chmod -R go-w dist-native/duckdb
 
-FROM node:24-bookworm-slim AS runtime
-# Install Chrome's Bookworm libraries directly: agent-browser --with-deps
+# Keep the reviewed official Node distribution separate from the OS packages.
+FROM node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4 AS node-runtime
+# Ubuntu LTS provides the OpenSSH and libxml2 security updates missing from
+# Debian stable. The index covers amd64 and arm64.
+FROM node-runtime AS runtime-base-arm64
+FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db AS runtime-base-amd64
+COPY --from=node-runtime /usr/local/ /usr/local/
+COPY --from=node-runtime /opt/yarn-v1.22.22/ /opt/yarn-v1.22.22/
+# Retain Debian on ARM until Ubuntu's Chromium packaging is separately qualified.
+FROM runtime-base-${TARGETARCH} AS runtime
+# Install Chrome's Ubuntu LTS libraries directly: agent-browser --with-deps
 # invokes sudo even as root, and this image deliberately does not ship sudo.
 # git + openssh-client: agent CLIs shell out to git, and the VPS desktop reaches
 # servers over ssh; curl backs the healthcheck. tini is
 # the server image's init, and what its launcher falls back to as PID 1.
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl git openssh-client tini \
+  && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
+  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl git openssh-client tini libzstd1 \
     libxcb-shm0 libx11-xcb1 libx11-6 libxcb1 libxext6 libxrandr2 \
-    libxcomposite1 libxcursor1 libxdamage1 libxfixes3 libxi6 libgtk-3-0 \
-    libpangocairo-1.0-0 libpango-1.0-0 libatk1.0-0 libcairo-gobject2 \
-    libcairo2 libgdk-pixbuf-2.0-0 libxrender1 libasound2 libfreetype6 \
+    libxcomposite1 libxcursor1 libxdamage1 libxfixes3 libxi6 libgtk-3-0t64 \
+    libpangocairo-1.0-0 libpango-1.0-0 libatk1.0-0t64 libcairo-gobject2 \
+    libcairo2 libgdk-pixbuf-2.0-0 libxrender1 libasound2t64 libfreetype6 \
     libfontconfig1 libdbus-1-3 libnss3 libnss3-tools libnspr4 \
-    libatk-bridge2.0-0 libdrm2 libxkbcommon0 libatspi2.0-0 libcups2 \
+    libatk-bridge2.0-0t64 libdrm2 libxkbcommon0 libatspi2.0-0t64 libcups2t64 \
     libxshmfence1 libgbm1 fonts-noto-color-emoji fonts-noto-cjk fonts-freefont-ttf \
   && rm -rf /var/lib/apt/lists/* \
-  && useradd --create-home --home-dir /data --shell /bin/bash maus
+  && groupadd -g 1001 maus \
+  && useradd -u 1001 -g 1001 --create-home --home-dir /data --shell /bin/bash maus
 # The bots' browser (docs/plans/browser-engine.md): the pinned agent-browser
 # and a Chrome for Testing with its libraries, so a server bot can browse.
 # Pin here and in server/browser-engine-release.ts together.
 ARG AGENT_BROWSER_VERSION=0.45.0
-# `agent-browser install` fetches Chrome for Testing's last-known-good Stable;
+# Untagged AMD64 builds pin Chrome and verify the archive. For tagged builds
 # the publish job passes that version so a Chrome release rebuilds this layer.
 ARG CHROME_CACHE_TAG=""
 # Chrome for Testing has no Linux ARM64 build, so an arm64 image takes
 # Debian's Chromium instead, linked at the same path; the publish job passes
-# its newest bookworm version so a Debian security update rebuilds it too.
+# its newest trixie version so a Debian security update rebuilds it too.
 # A browser on a private display reads Chrome's lock-down policy from a folder
 # its own mount namespace covers (server/browser/desktop/policy.ts); Debian's
 # Chromium makes no /etc/chromium/policies, so the image does.
@@ -115,6 +126,13 @@ RUN echo "agent-browser ${AGENT_BROWSER_VERSION}, Chrome for Testing ${CHROME_CA
   && if [ "$TARGETARCH" = arm64 ]; then \
        apt-get update && apt-get install -y --no-install-recommends chromium && rm -rf /var/lib/apt/lists/* \
        && mkdir -p /opt/openmausbot-browser /etc/chromium/policies && ln -s /usr/lib/chromium/chromium /opt/openmausbot-browser/chrome; \
+     elif [ -z "$CHROME_CACHE_TAG" ]; then \
+       apt-get update && apt-get install -y --no-install-recommends unzip && rm -rf /var/lib/apt/lists/* \
+       && curl -fsSL --retry 3 --max-time 900 -o /tmp/chrome.zip https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.107/linux64/chrome-linux64.zip \
+       && echo '76051ef38b0273029d6593f9a6667e626dc7b7ae1651d036c62986782777bc6c  /tmp/chrome.zip' | sha256sum -c - \
+       && unzip -q /tmp/chrome.zip -d /opt/openmausbot-browser && rm /tmp/chrome.zip \
+       && ln -s /opt/openmausbot-browser/chrome-linux64/chrome /opt/openmausbot-browser/chrome \
+       && /opt/openmausbot-browser/chrome --version; \
      else HOME=/opt/openmausbot-browser agent-browser install \
        && ln -s /opt/openmausbot-browser/.agent-browser/browsers/chrome-*/chrome /opt/openmausbot-browser/chrome; \
      fi \
@@ -235,9 +253,11 @@ USER root
 ENTRYPOINT ["/usr/bin/tini", "-s", "--"]
 CMD ["node", "/app/dist-server/cloud-home-start.js"]
 
+FROM docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS remote-docker-cli
+
 # The self-hosted server, last so a plain `docker build .` builds it.
 FROM runtime AS server
-# Tools bots reach for in their shell on a self-hosted server, all from Debian bookworm: jq for JSON, ripgrep and fd to
+# Tools bots reach for in their shell on a self-hosted server, all from the distribution: jq for JSON, ripgrep and fd to
 # search, sqlite3, zstd, xz, zip and unzip for archives, file, less and ps. Without them a bot installs its own copies
 # into the volume, where nothing updates them. Their own layer, beneath the app files, so a code-only change leaves it
 # cached.
@@ -256,9 +276,27 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends bubblewrap socat \
   && rm -rf /var/lib/apt/lists/* \
   && bwrap --version && socat -V | head -1 && perl -e 'exit 0'
-# Optional engine CLIs baked into the image (space-separated npm packages).
-ARG ENGINES=""
-RUN if [ -n "$ENGINES" ]; then HOME=/tmp/omb-build-home npm install -g --no-audit --no-fund $ENGINES && rm -rf /tmp/omb-build-home /tmp/node-compile-cache; fi
+# Exact stable releases for the two core subscription engines; their account
+# logins remain in the existing tenant data volume. ENGINES remains overridable
+# by operators. A pre-release DeepSeek Harness is intentionally not a default.
+ARG ENGINES="@anthropic-ai/claude-code@2.1.351 @openai/codex@0.178.0"
+RUN if [ -n "$ENGINES" ]; then \
+      HOME=/tmp/omb-build-home npm install -g --no-audit --no-fund $ENGINES \
+      && for package in $ENGINES; do \
+           case "$package" in \
+             @anthropic-ai/claude-code|@anthropic-ai/claude-code@*) cli=claude ;; \
+             @openai/codex|@openai/codex@*) cli=codex ;; \
+             @deepseek-ai/dsh|@deepseek-ai/dsh@*) cli=dsh ;; \
+             *) continue ;; \
+           esac; \
+           HOME=/tmp/omb-build-home "$cli" --version || exit 1; \
+         done \
+      && rm -rf /tmp/omb-build-home /tmp/node-compile-cache; \
+    fi
+# The npm CLI bundles tar 7. Exclude npm from the server until npm ships a patched extractor.
+RUN rm -f /usr/bin/pebble && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
+COPY --from=remote-docker-cli /usr/local/bin/docker /usr/local/bin/docker
+RUN docker --version | grep -F "29.10.2" && ssh -V
 COPY --from=build --chown=maus:maus /src/dist-native/duckdb/target ./duckdb
 COPY --from=build --chown=maus:maus /src/dist-server ./dist-server
 COPY --from=build --chown=maus:maus /src/dist ./dist
