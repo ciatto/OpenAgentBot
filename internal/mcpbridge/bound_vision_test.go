@@ -107,3 +107,88 @@ func TestBoundVisionRevalidatesBeforeWorkerAndConsumes(t *testing.T) {
 		t.Fatal("approval inherited by next session")
 	}
 }
+
+func TestBoundVisionRevokeAfterAttach(t *testing.T) {
+	b, err := NewBridge()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close(context.Background())
+	var reg BoundVisionRegistry
+	binding := VisionTaskBinding{Workspace: "workspace", Subject: "subject", Session: "session", Task: "task", Agent: "agent", Channel: "channel", Thread: "thread"}
+	var checks atomic.Int32
+	verify := func(context.Context) error { checks.Add(1); return nil }
+	exe := filepath.Join(t.TempDir(), "not-a-worker")
+	if err = os.WriteFile(exe, []byte("not an executable"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = reg.Stage(context.Background(), binding, syntheticVisionApproval(), exe, verify); err != nil {
+		t.Fatal(err)
+	}
+	s, err := reg.CreateTaskSession(b, SessionOptions{}, binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err = reg.Stage(context.Background(), binding, syntheticVisionApproval(), exe, verify); err == nil {
+		t.Fatal("active binding overwritten")
+	}
+	reg.Revoke(binding)
+	rt, _ := b.lookupRoute("Bearer " + s.Token)
+	res := rt.dispatch(context.Background(), localVisionTool, json.RawMessage(`{}`))
+	if !res.IsError || res.Content[0].Text != "authorization_required" {
+		t.Fatal("revoked attached session reached worker")
+	}
+	if checks.Load() != 2 {
+		t.Fatal("revoked invocation revalidated or executed")
+	}
+}
+
+func TestBoundVisionRevokeDuringVerification(t *testing.T) {
+	b, err := NewBridge()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close(context.Background())
+	var reg BoundVisionRegistry
+	binding := VisionTaskBinding{Workspace: "workspace", Subject: "subject", Session: "session", Task: "task", Agent: "agent", Channel: "channel", Thread: "thread"}
+	var checks atomic.Int32
+	started := make(chan struct{})
+	verify := func(ctx context.Context) error {
+		if checks.Add(1) == 1 {
+			return nil
+		}
+		close(started)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	exe := filepath.Join(t.TempDir(), "not-a-worker")
+	if err = os.WriteFile(exe, []byte("not an executable"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = reg.Stage(context.Background(), binding, syntheticVisionApproval(), exe, verify); err != nil {
+		t.Fatal(err)
+	}
+	s, err := reg.CreateTaskSession(b, SessionOptions{}, binding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	rt, _ := b.lookupRoute("Bearer " + s.Token)
+	done := make(chan ToolResult, 1)
+	go func() { done <- rt.dispatch(context.Background(), localVisionTool, json.RawMessage(`{}`)) }()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("verification not started")
+	}
+	reg.Revoke(binding)
+	select {
+	case result := <-done:
+		if !result.IsError || result.Content[0].Text != "authorization_required" {
+			t.Fatal("revoked verification reached worker")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("revocation did not cancel verification")
+	}
+}

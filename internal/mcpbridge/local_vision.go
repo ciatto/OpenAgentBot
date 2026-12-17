@@ -47,6 +47,10 @@ func (b *Bridge) CreateLocalVisionSession(opts SessionOptions, approved LocalVis
 }
 
 func (b *Bridge) createVerifiedVisionSession(opts SessionOptions, approved LocalVisionApproval, executable string, verify func(context.Context) error) (*Session, error) {
+	return b.createBoundVisionSession(opts, approved, executable, verify, context.Background())
+}
+
+func (b *Bridge) createBoundVisionSession(opts SessionOptions, approved LocalVisionApproval, executable string, verify func(context.Context) error, authority context.Context) (*Session, error) {
 	if !filepath.IsAbs(executable) {
 		return nil, errors.New("invalid local vision installation")
 	}
@@ -59,8 +63,15 @@ func (b *Bridge) createVerifiedVisionSession(opts SessionOptions, approved Local
 		return nil, errors.New("local vision worker unavailable")
 	}
 	return b.createLocalVisionSession(opts, approved, func(ctx context.Context, wire []byte) (ToolResult, error) {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		stop := context.AfterFunc(authority, cancel)
+		defer stop()
+		if authority.Err() != nil {
+			return TextResult("authorization_required", nil, true), nil
+		}
 		if verify != nil {
-			if err := verify(ctx); err != nil || ctx.Err() != nil {
+			if err := verify(ctx); err != nil || ctx.Err() != nil || authority.Err() != nil {
 				return TextResult("authorization_required", nil, true), nil
 			}
 		}
@@ -143,7 +154,13 @@ func (b *Bridge) createLocalVisionSession(opts SessionOptions, approved LocalVis
 		InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
 		Handler:     v.call,
 	})
-	opts.onClose = v.close
+	previousClose := opts.onClose
+	opts.onClose = func() {
+		v.close()
+		if previousClose != nil {
+			previousClose()
+		}
+	}
 	session, err := b.CreateSession(opts)
 	if err != nil {
 		v.close()

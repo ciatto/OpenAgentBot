@@ -28,6 +28,12 @@ func (b VisionTaskBinding) valid() bool {
 type BoundVisionRegistry struct {
 	mu      sync.Mutex
 	pending map[VisionTaskBinding]*pendingVision
+	active  map[VisionTaskBinding]*activeVision
+}
+
+type activeVision struct {
+	cancel context.CancelFunc
+	timer  *time.Timer
 }
 
 type pendingVision struct {
@@ -62,7 +68,7 @@ func (r *BoundVisionRegistry) Stage(ctx context.Context, binding VisionTaskBindi
 	if r.pending == nil {
 		r.pending = make(map[VisionTaskBinding]*pendingVision)
 	}
-	if len(r.pending) >= 32 || r.pending[binding] != nil {
+	if len(r.pending)+len(r.active) >= 32 || r.pending[binding] != nil || r.active[binding] != nil {
 		return errors.New("vision approval already staged or capacity reached")
 	}
 	p := &pendingVision{approval: approval, executable: executable, verify: verify}
@@ -85,6 +91,11 @@ func (r *BoundVisionRegistry) Revoke(binding VisionTaskBinding) {
 		delete(r.pending, binding)
 		p.clear()
 	}
+	if a := r.active[binding]; a != nil {
+		delete(r.active, binding)
+		a.cancel()
+		a.timer.Stop()
+	}
 }
 
 // CreateTaskSession consumes a matching approval exactly once; missing
@@ -100,9 +111,37 @@ func (r *BoundVisionRegistry) CreateTaskSession(b *Bridge, opts SessionOptions, 
 	delete(r.pending, binding)
 	approved, executable, verify := p.approval, p.executable, p.verify
 	p.clear()
-	r.mu.Unlock()
 	if !approved.ExpiresAt.After(time.Now()) {
+		r.mu.Unlock()
 		return b.CreateSession(opts)
 	}
-	return b.createVerifiedVisionSession(opts, approved, executable, verify)
+	authority, cancel := context.WithDeadline(context.Background(), approved.ExpiresAt)
+	active := &activeVision{cancel: cancel}
+	if r.active == nil {
+		r.active = make(map[VisionTaskBinding]*activeVision)
+	}
+	r.active[binding] = active
+	release := func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.active[binding] == active {
+			delete(r.active, binding)
+			active.timer.Stop()
+		}
+		cancel()
+	}
+	active.timer = time.AfterFunc(time.Until(approved.ExpiresAt), release)
+	r.mu.Unlock()
+	previousClose := opts.onClose
+	opts.onClose = func() {
+		release()
+		if previousClose != nil {
+			previousClose()
+		}
+	}
+	session, err := b.createBoundVisionSession(opts, approved, executable, verify, authority)
+	if err != nil {
+		release()
+	}
+	return session, err
 }
