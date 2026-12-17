@@ -286,16 +286,37 @@ func (a *application) unifiedBotSelectHTTP(w http.ResponseWriter,r *http.Request
   writeError(w,400,"PLUGAVEL_MODEL_INVALID","Selecione um modelo do Plugável.");return
  }
  ctx:=r.Context()
+ var revision int64
+ err:=a.db.pool.QueryRow(ctx,"SELECT revision FROM bots WHERE workspace_id=$1 AND id=$2 AND status='active'",who.workspace,r.PathValue("id")).Scan(&revision)
+ if errors.Is(err,pgx.ErrNoRows){writeError(w,404,"BOT_NOT_FOUND","Bot ativo não encontrado.");return}
+ if err!=nil{writeError(w,503,"PLUGAVEL_SAVE_FAILED","A seleção do modelo não foi salva.");return}
  link,_,err:=a.verifiedUnifiedLink(ctx,who.workspace,who.subject)
  if err!=nil{writeError(w,409,"PLUGAVEL_CONNECTION_UNVERIFIED","Conecte o Plugável deste workspace.");return}
  models,err:=plugavel.New().Models(ctx,link.Token)
  if err!=nil || !eligibleUnifiedModel(models,in.Model){
   writeError(w,409,"PLUGAVEL_MODEL_UNAVAILABLE","Este modelo não está disponível neste workspace.");return
  }
- tag,err:=a.db.pool.Exec(ctx,`UPDATE bots SET provider_id=$1,provider_account_id=$2,model_id=$3,runner_id='' WHERE workspace_id=$4 AND id=$5 AND status='active'`,
- unifiedProviderID,unifiedBotAccount(link),in.Model,who.workspace,r.PathValue("id"))
- if err!=nil{writeError(w,503,"PLUGAVEL_SAVE_FAILED","A seleção do modelo não foi salva.");return}
- if tag.RowsAffected()!=1{writeError(w,404,"BOT_NOT_FOUND","Bot ativo não encontrado.");return}
+ fail:=func(){writeError(w,503,"PLUGAVEL_SAVE_FAILED","A seleção do modelo não foi salva.")}
+ tx,err:=a.db.pool.Begin(ctx)
+ if err!=nil{fail();return};defer tx.Rollback(ctx)
+ key:=unifiedLinkKey(who.workspace)
+ var sealed []byte
+ err=tx.QueryRow(ctx,"SELECT value FROM bot_sessions WHERE key=$1 AND expires_at>now() FOR UPDATE",key).Scan(&sealed)
+ if errors.Is(err,pgx.ErrNoRows){writeError(w,409,"PLUGAVEL_CONNECTION_UNVERIFIED","Conecte de novo o Plugável deste workspace.");return}
+ if err!=nil{fail();return}
+ clear,err:=a.db.open(sealed,key);var current unifiedLink
+ if err!=nil || json.Unmarshal([]byte(clear),&current)!=nil || current!=link {
+  writeError(w,409,"PLUGAVEL_CONNECTION_UNVERIFIED","A conexão mudou durante a seleção. Tente novamente.");return
+ }
+ tag,err:=tx.Exec(ctx,`UPDATE bots b SET provider_id=$1,provider_account_id=$2,model_id=$3,runner_id='',revision=revision+1,updated_at=now()
+ WHERE b.workspace_id=$4 AND b.id=$5 AND b.status='active' AND b.revision=$6 AND EXISTS(
+ SELECT 1 FROM bot_workspace_members m JOIN bot_workspaces w ON w.id=m.workspace_id
+ WHERE m.workspace_id=b.workspace_id AND w.status='active' AND m.issuer=$7 AND m.subject=$8 AND m.status='active' AND m.role='owner')`,
+ unifiedProviderID,unifiedBotAccount(link),in.Model,who.workspace,r.PathValue("id"),revision,unifiedIssuer,who.subject)
+ if err!=nil{fail();return}
+ if tag.RowsAffected()!=1{writeError(w,409,"BOT_VERSION_CONFLICT","O perfil mudou ou seu acesso não pôde ser confirmado. Reabra o bot antes de tentar novamente.");return}
+ if _,err=tx.Exec(ctx,"INSERT INTO bot_audit(workspace_id,actor_id,action,resource_id) VALUES($1,$2,'plugavel.bot_model.selected',$3)",who.workspace,who.subject,r.PathValue("id"));err!=nil{fail();return}
+ if tx.Commit(ctx)!=nil{fail();return}
  writeJSON(w,200,map[string]string{"provider_id":unifiedProviderID,"model_id":in.Model})
 }
 
@@ -334,7 +355,7 @@ func (a *application) runUnifiedTask(ctx context.Context,t task,bot Bot)(taskVer
   if e!=nil{return taskVerification{Summary:"O modelo do Plugável não confirmou a resposta."},e}
  }
  if a.taskReplyVisible(ctx,t) {
-  m:=Message{ID:newID("msg"),Channel:t.Channel,ThreadID:normalizeThreadID(t.ThreadID),SenderID:bot.ID,Name:bot.Name,Role:"bot",Content:output,Status:"sent",TaskID:t.ID,At:time.Now().UTC()}
+  m:=Message{ID:newID("msg"),Channel:t.Channel,ThreadID:normalizeThreadID(t.ThreadID),SenderID:bot.ID,Name:bot.Name,Role:"bot",Content:output,Status:"complete",TaskID:t.ID,At:time.Now().UTC()}
   if err=a.persistMessage(ctx,t,&m);err!=nil{return taskVerification{},err}
  }
  return taskVerification{Outcome:"completed",Summary:"Resposta do Plugável confirmada."},nil
