@@ -1,9 +1,10 @@
-FROM oven/bun:1.4.2-alpine@sha256:d888c0ae6c86d7866ff10c5aafdd9077b36aee6455b33dd270fb93c0dd5cef6f AS web
-WORKDIR /src/web
-COPY web/package.json web/bun.lock ./
-RUN bun install --frozen-lockfile
-COPY web/ ./
-RUN bun test tests && bun run build
+FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS web
+WORKDIR /src/build/web
+COPY build/web/go.mod build/web/go.sum ./
+RUN go mod download
+COPY build/web/ ./
+COPY web/ /src/web/
+RUN go test -mod=readonly ./... && go build -mod=readonly -o /tmp/agentbot-web . && /tmp/agentbot-web -web /src/web
 
 FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
 WORKDIR /src
