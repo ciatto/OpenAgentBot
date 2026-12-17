@@ -7,12 +7,6 @@ import "net/http"
 func (a *application) registerPublicAndAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/auth/config", consoleAuthConfigHandler(a.cfg))
 	mux.HandleFunc("POST /api/auth/local", a.localAuthLoginHTTP)
-	if a.cfg.mode == "local" {
-		mux.HandleFunc("POST /api/browser-vision/oauth/start", a.protect(a.visionOAuthStartHTTP))
-		mux.HandleFunc("GET /api/browser-vision/oauth/callback", a.visionOAuthCallbackHTTP)
-		mux.HandleFunc("GET /api/browser-vision/oauth/status", a.protect(a.visionOAuthStatusHTTP))
-		mux.HandleFunc("DELETE /api/browser-vision/oauth", a.protect(a.visionOAuthRevokeHTTP))
-	}
 
 	// Runner machine stream routes (Bearer authenticated)
 	mux.HandleFunc("POST /api/runners/heartbeat", a.runnerHeartbeatHTTP)

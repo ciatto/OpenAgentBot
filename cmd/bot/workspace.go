@@ -30,7 +30,6 @@ type application struct {
 	ai              aiTokenSource
 	mcpBridge       *mcpbridge.Bridge
 	boundVision     mcpbridge.BoundVisionRegistry
-	visionOAuth     mcpbridge.VisionOAuth
 	providers       *providers.Manager
 	runners         *runnerHub
 	browser         *browser.Manager

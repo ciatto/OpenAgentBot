@@ -1,0 +1,7 @@
+# AgentBot — instruções obrigatórias de fronteira de produto
+
+Decisão do proprietário, 16/12/2026. Plugável fornece capacidades; AgentBot utiliza capacidades para executar objetivos. Core fornece identidade; Ops administra a infraestrutura interna.
+
+AgentBot possui criação, execução, coordenação, supervisão, memória de execução e autorização de tarefas dos agentes. Consome MCP, modelos, Browser Use e outros recursos por contratos autorizados, sem exclusividade técnica. Não implementar como capacidade própria o Router, gateway MCP universal, gerenciamento universal de dispositivos, OAuth comercial do Browser Use, Live Vision, AI Chat Bridge ou instalador da extensão. A UX principal dessas capacidades pertence ao Plugável. Integração local opcional pode vincular e revogar uma autorização já concedida às tarefas do AgentBot; jamais aceitar credenciais ou provas em argumentos do agente. Não tornar AgentBot dependência do Plugável.
+
+Consultar README e docs/agentbot-standalone.md e a fronteira canônica em ciatto/plugavel-saas: docs/PLUGAVEL-MASTER.md. Preservar segurança, autenticação, consentimento, gates de release e padrão de engenharia CIATTO. NUNCA usar GitHub Actions. Esta regra não elimina o MCP local de execução do AgentBot nem impede outros provedores. Não expandir a integração visual enquanto a capacidade comercial independente do Plugável não estiver pronta. Não confundir código candidato com produção.

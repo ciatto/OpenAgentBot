@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { BrowserVisionAuthorization } from "./BrowserVisionAuthorization";
 import type { Plugin } from "../../types";
 import { WorkspaceIcon } from "../shell/WorkspaceIcon";
 import {
@@ -203,7 +202,6 @@ export function PlugavelPanel({
 					<p>{error}</p>
 				</div>
 			)}
-			<BrowserVisionAuthorization />
 		</section>
 	);
 }
