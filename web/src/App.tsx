@@ -885,7 +885,12 @@ export default function App() {
 												</div>
 											)}
 											<Suspense fallback={<p role="status">Carregando integrações…</p>}>
-												<UnifiedPlugavelPanel key={snapshot.workspace_id} locale={snapshot.settings.locale} />
+												<UnifiedPlugavelPanel
+													key={JSON.stringify([snapshot.workspace_id, activeBot?.id])}
+													locale={snapshot.settings.locale}
+													bot={activeBot ? { id: activeBot.id, name: activeBot.name } : undefined}
+													onModelChange={refreshWorkspace}
+												/>
 											</Suspense>
 										</section>
 									)}

@@ -1,4 +1,4 @@
-import { ApiError, apiDelete, apiGet, apiPost } from "../../api-transport";
+import { ApiError, apiDelete, apiGet, apiPost, parseResponse } from "../../api-transport";
 
 export type UnifiedConnectionState = "disabled" | "disconnected" | "connected" | "expired" | "unverified";
 
@@ -71,5 +71,33 @@ export async function testUnifiedPlugavel(): Promise<void> {
 	const result = await apiPost<{ ai?: unknown; mcp_read?: unknown }>(base + "/test", {});
 	if (result?.ai !== true || result?.mcp_read !== true) {
 		throw new Error("Plugável test did not verify both services");
+	}
+}
+
+export async function listUnifiedPlugavelModels(): Promise<string[]> {
+	const result = await apiGet<{ models?: unknown }>(base + "/models");
+	if (!Array.isArray(result?.models)) throw new Error("invalid Plugável models");
+	const models = result.models.map((entry: unknown) => {
+		const id = (entry as { id?: unknown } | null)?.id;
+		if (typeof id !== "string" || id.trim() !== id || id.length === 0 || id.length > 256) {
+			throw new Error("invalid Plugável model");
+		}
+		return id;
+	});
+	return [...new Set(models)];
+}
+
+export async function selectUnifiedPlugavelModel(botId: string, model: string): Promise<void> {
+	const result = await parseResponse<{ provider_id?: unknown; model_id?: unknown }>(
+		await fetch(base + "/bots/" + encodeURIComponent(botId) + "/model", {
+			method: "PUT",
+			credentials: "same-origin",
+			cache: "no-store",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ model }),
+		}),
+	);
+	if (result?.provider_id !== "plugavel" || result?.model_id !== model) {
+		throw new Error("invalid Plugável model confirmation");
 	}
 }

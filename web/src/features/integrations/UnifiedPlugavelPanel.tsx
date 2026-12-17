@@ -3,23 +3,31 @@ import { ApiError } from "../../api-transport";
 import { t } from "../i18n/i18n";
 import { WorkspaceIcon } from "../shell/WorkspaceIcon";
 import {
+	listUnifiedPlugavelModels,
 	revokeUnifiedPlugavel,
+	selectUnifiedPlugavelModel,
 	testUnifiedPlugavel,
 	startUnifiedPlugavel,
 	unifiedPlugavelStatus,
 	type UnifiedConnection,
 } from "./unified-plugavel";
 
-export function UnifiedPlugavelPanel({ locale }: { locale?: string }) {
+export function UnifiedPlugavelPanel({
+	locale, bot, onModelChange,
+}: { locale?: string; bot?: { id: string; name: string }; onModelChange?: () => Promise<unknown> }) {
 	const [connection, setConnection] = useState<UnifiedConnection>();
-	const [busy, setBusy] = useState<"loading" | "start" | "disconnect" | "test" | "idle">("loading");
-	const [notice, setNotice] = useState<"error" | "revocation_unconfirmed" | "owner_only" | "test_failed" | "test_passed">();
+	const [busy, setBusy] = useState<"loading" | "start" | "disconnect" | "test" | "models" | "save" | "idle">("loading");
+	const [notice, setNotice] = useState<"error" | "revocation_unconfirmed" | "owner_only" | "test_failed" | "test_passed" | "model_saved" | "model_failed">();
+	const [models, setModels] = useState<string[]>();
+	const [selection, setSelection] = useState("");
 	const last = useRef(0);
 	const label = (key: string) => t(locale, "plugavel." + key);
 
 	const reload = async () => {
 		const request = ++last.current;
 		setBusy("loading");
+		setModels(undefined);
+		setSelection("");
 		setNotice(undefined);
 		try {
 			const status = await unifiedPlugavelStatus();
@@ -62,6 +70,8 @@ export function UnifiedPlugavelPanel({ locale }: { locale?: string }) {
 			const confirmed = await revokeUnifiedPlugavel();
 			if (last.current === request) {
 				setConnection({ state: "disconnected" });
+				setModels(undefined);
+				setSelection("");
 				if (!confirmed) setNotice("revocation_unconfirmed");
 			}
 		} catch {
@@ -89,6 +99,37 @@ export function UnifiedPlugavelPanel({ locale }: { locale?: string }) {
 			if (last.current === request) setBusy("idle");
 		}
 	};
+	const showModels = async () => {
+		if (!bot || busy !== "idle" || connection?.state !== "connected") return;
+		const request = ++last.current;
+		setBusy("models");
+		setNotice(undefined);
+		try {
+			const available = await listUnifiedPlugavelModels();
+			if (last.current === request) setModels(available);
+		} catch {
+			if (last.current === request) setNotice("model_failed");
+		} finally {
+			if (last.current === request) setBusy("idle");
+		}
+	};
+	const saveModel = async () => {
+		if (!bot || busy !== "idle" || connection?.state !== "connected" || !models?.includes(selection)) return;
+		const request = ++last.current;
+		setBusy("save");
+		setNotice(undefined);
+		try {
+			await selectUnifiedPlugavelModel(bot.id, selection);
+			if (last.current === request) {
+				setNotice("model_saved");
+				void onModelChange?.().catch(() => {});
+			}
+		} catch {
+			if (last.current === request) setNotice("model_failed");
+		} finally {
+			if (last.current === request) setBusy("idle");
+		}
+	};
 	const active = connection?.state === "connected";
 	const expired = connection?.state === "expired";
 	const unverified = connection?.state === "unverified";
@@ -107,7 +148,7 @@ export function UnifiedPlugavelPanel({ locale }: { locale?: string }) {
 			{connection?.state === "disabled" && <p role="status">{label("unavailable")}</p>}
 			{active && <p role="status">{label("connected")}</p>}
 			{expired && <p role="status">{label("expired")}</p>}
-			{notice && <p role={notice === "test_passed" ? "status" : "alert"}>{label(notice)}</p>}
+			{notice && <p role={(notice === "test_passed" || notice === "model_saved") ? "status" : "alert"}>{label(notice)}</p>}
 			{active && (
 				<div>
 					<button type="button" className="v2-btn" disabled={busy !== "idle"} onClick={() => void test()}>
@@ -117,6 +158,32 @@ export function UnifiedPlugavelPanel({ locale }: { locale?: string }) {
 				</div>
 			)}
 			{unverified && <p role="status">{label("unverified")}</p>}
+			{active && bot && (
+				<div>
+					<p>{label("bot_hint")} <strong>{bot.name}</strong></p>
+					{!models && (
+						<button type="button" className="v2-btn" disabled={busy !== "idle"} onClick={() => void showModels()}>
+							{label(busy === "models" ? "loading_models" : "show_models")}
+						</button>
+					)}
+					{models?.length === 0 && <p role="status">{label("no_models")}</p>}
+					{models && models.length > 0 && (
+						<>
+							<label>
+								{label("model")}
+								<select value={selection} disabled={busy !== "idle"} onChange={(event) => setSelection(event.target.value)}>
+									<option value="">{label("placeholder")}</option>
+									{models.map(model => <option key={model} value={model}>{model}</option>)}
+								</select>
+							</label>
+							<button type="button" className="v2-btn v2-btn-primary"
+								disabled={busy !== "idle" || !selection} onClick={() => void saveModel()}>
+								{label(busy === "save" ? "saving_model" : "save_model")}
+							</button>
+						</>
+					)}
+				</div>
+			)}
 			{manageable && (
 				active || unverified ? (
 					<button type="button" className="v2-btn" disabled={busy !== "idle"} onClick={() => void disconnect()}>
