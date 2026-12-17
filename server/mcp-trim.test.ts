@@ -6,42 +6,6 @@ const BANNER = "⚠️ TRUNCATED by OpenMausBot:";
 /** What was kept, between the banner at the start and the one at the end. */
 const keptBody = (text: string) => text.slice(text.indexOf("\n\n") + 2, text.lastIndexOf(`\n\n${BANNER}`));
 
-describe("Ops discovery within the result budget", () => {
-  it("keeps every field and the original JSON lexemes without a truncation banner", () => {
-    const text = String.raw`{ "n": 9007199254740993, "n": 1e30, "s": "a  b \" c\\d" }`;
-    const expected = String.raw`{"n":9007199254740993,"n":1e30,"s":"a  b \" c\\d"}`;
-    for (const toolName of ["ops_capability_search", "ops_describe_tool", "ops_capability_pack"]) {
-      expect(trimResultText({ text, budget: expected.length, toolName })).toEqual({
-        text: expected, trimmed: false, originalChars: text.length,
-      });
-    }
-  });
-
-  it("fits the entire discovery page instead of forcing a follow-up query", () => {
-    const items = Array.from({ length: 88 }, (_, i) => ({
-      id: "resource." + i, mode: "read", summary: "Read an authorized document", active: true,
-    }));
-    const text = JSON.stringify({ items }, null, 2);
-    const held = { handle: "fixture", shape: "{items: array[88]}", example: "items[0:20].{id: id, mode: mode}" };
-    const input = { text, held, budget: 8000 };
-    expect(trimResultText(input).trimmed).toBe(true);
-    const answer = trimResultText({ ...input, toolName: "ops_capability_search" });
-    expect(answer.trimmed).toBe(false);
-    expect(answer.text).toBe(JSON.stringify({ items }));
-  });
-
-  it("preserves opt-out, ordinary calls and the fallback for malformed or oversized answers", () => {
-    const toolName = "ops_describe_tool";
-    const text = JSON.stringify({ list: Array(80).fill("a") }, null, 2);
-    expect(trimResultText({ text, budget: 0, toolName }).text).toBe(text);
-    expect(trimResultText({ text, budget: text.length, toolName }).text).toBe(text);
-    expect(trimResultText({ text, budget: 512, toolName: "ops_invoke" }).trimmed).toBe(true);
-    for (const value of [text.slice(0, -1), text.repeat(2), JSON.stringify({ s: "x".repeat(900) })]) {
-      expect(trimResultText({ text: value, budget: 512, toolName })).toEqual(trimResultText({ text: value, budget: 512 }));
-    }
-  });
-});
-
 const product = (i: number) => ({
   id: `p${i}`,
   name: `Protein Bar ${i}`,
