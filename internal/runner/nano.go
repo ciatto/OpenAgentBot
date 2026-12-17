@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/ciatto/OpenAgentBot/internal/nano"
 	"regexp"
 )
 
@@ -69,6 +70,12 @@ func (r NanoResult) Valid(a NanoAssignment) bool {
 	}
 	if json.Unmarshal(b[12:12+n], &h) != nil {
 		return false
+	}
+	// Experimental non-MLP jobs may be registered but are never CLI-compatible.
+	if a.Arch == "mlp" {
+		if _, err := nano.Load(b, r.ModelSHA256); err != nil {
+			return false
+		}
 	}
 	c := h.Config
 	return h.Format == "int4" && c.Arch == a.Arch && c.Dataset == a.DatasetSHA256 && c.Params == a.Params && c.Epochs == a.Epochs && c.Seed == a.Seed && nanoDigest.MatchString(c.Code)
