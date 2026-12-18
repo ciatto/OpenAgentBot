@@ -155,6 +155,8 @@ export interface ChatToolMountOptions {
   onSettled?: (server: string) => void;
   /** The model's context window in tokens, for the share of it the tool list may take before the tool search takes over. */
   contextWindow?: number;
+  /** Maximum characters of non-core definitions listed outside the directory. */
+  maxExtraToolChars?: number;
   /** The servers the bot used recently, most used first: listed up front ahead of the rest. */
   rank?: readonly string[];
 }
@@ -679,7 +681,7 @@ export async function mountChatTools(integrations: SendTurnInput["integrations"]
     Object.assign(budget, { limit, listed: 0, servers: [] });
     const menu = planToolMenu([...offeredTools.map((server) => ({ server, builtIn: true })), ...configured.map((server) => ({ server, builtIn: false }))]
       .map(({ server: { origin, tools }, builtIn }) => ({ name: origin.server, tools: tools.map(({ tool }) => JSON.stringify(tool).length), core: coreRank(origin, builtIn) })),
-    { limit: limit === null ? null : Math.max(0, limit - RUNTIME_TOOLS - (standIn ? 1 : 0)), contextWindow: options.contextWindow, pinned: options.pinned, rank: options.rank });
+    { limit: limit === null ? null : Math.max(0, limit - RUNTIME_TOOLS - (standIn ? 1 : 0)), contextWindow: options.contextWindow, maxChars: options.maxExtraToolChars, pinned: options.pinned, rank: options.rank });
     const searched: Array<{ origin: ToolOrigin; tools: CheckedTool[] }> = [];
     for (const [index, { origin, tools: offered }] of offeredTools.entries()) {
       const tools = offered.slice(0, menu.listed[index]);
