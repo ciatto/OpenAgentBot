@@ -11,7 +11,7 @@ for (const size of [16383, 16384, 16385]) test(String(size), () => {
 });
 test("optional data removed by section, required data preserved", () => {
   const big = "x".repeat(38144), policy = "🛡️", assignment = "read only";
-  const layout = [["recent", big.length, ""], ["assignment", assignment.length, ""]];
+  const layout = [["availability", big.length, ""], ["assignment", assignment.length, ""]];
   const context = museContext(model, policy, big + assignment, undefined, layout);
   assert.deepEqual(context, { stable: policy, volatile: assignment });
   const question = "Olá";
@@ -35,7 +35,20 @@ test("preserve optional sections through the exact flattened boundary", () => {
   for (const total of [112, 16384, 16385]) {
     const preview = [{role: "system", content: stable}, user(volatile + "x".repeat(total - 111))];
     const context = museContext(model, stable, volatile, ...layouts, preview);
-    assert.deepEqual(context, total <= 16384 ? {stable, volatile} : {stable: "rules", volatile: ""});
+    assert.deepEqual(context, total <= 16384 ? {stable, volatile} : {stable: "rules", volatile});
   }
   assert.deepEqual(museContext(model, stable, volatile, ...layouts), {stable, volatile});
+});
+test("recent opt-outs and receipts count toward the UTF-8 limit", () => {
+  const recent = "Opt-out: conta A. Recibo: ação-41. ";
+  for (const bytes of [16_383, 16_384, 16_385]) {
+    const rest = bytes - Buffer.byteLength(recent);
+    const history = recent + "é".repeat(Math.floor(rest / 2)) + "x".repeat(rest % 2);
+    const preview = [user(history)];
+    const context = museContext(model, "", history, undefined, [["recent", history.length, ""]], preview);
+    assert.equal(context.volatile, history);
+    const check = () => museBudget(model, [user(context.volatile)]);
+    if (bytes > 16_384) assert.throws(check, /UTF-8 byte limit/);
+    else assert.equal(check().total, bytes);
+  }
 });
