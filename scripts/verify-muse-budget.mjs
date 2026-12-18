@@ -29,3 +29,13 @@ test("fail before dispatch and redact text", () => {
   }, error => !error.message.includes("private") && error.message.includes("21000"));
   assert.equal(calls, 0);
 });
+test("preserve optional sections through the exact flattened boundary", () => {
+  const stable = "rules" + "s".repeat(40), volatile = "r".repeat(50);
+  const layouts = [[["soul", 5, ""], ["skills", 40, ""]], [["recent", 50, ""]]];
+  for (const total of [112, 16384, 16385]) {
+    const preview = [{role: "system", content: stable}, user(volatile + "x".repeat(total - 111))];
+    const context = museContext(model, stable, volatile, ...layouts, preview);
+    assert.deepEqual(context, total <= 16384 ? {stable, volatile} : {stable: "rules", volatile: ""});
+  }
+  assert.deepEqual(museContext(model, stable, volatile, ...layouts), {stable, volatile});
+});
