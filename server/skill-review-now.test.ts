@@ -274,4 +274,42 @@ describe("Review this now", () => {
     expect(focuses.filter((f) => f === "other")).toHaveLength(1);
     expect(heard).toEqual(["applied"]);
   });
+
+  it("queues behind an earlier request even after busy clears before settlement", async () => {
+    const { review, state } = harness();
+    const heard: string[] = [];
+    state.busy = true;
+    await review.reviewNow(BOT.id, "thread-a", "first", (r) => {
+      heard.push("first/" + r.state);
+      state.answer = JSON.stringify({ changes: [] });
+    });
+    state.busy = false;
+    const second = await review.reviewNow(BOT.id, "thread-a", "second", (r) => heard.push("second/" + r.state));
+    await settle(review);
+    expect(second.state).toBe("queued");
+    expect(heard).toEqual(["first/applied", "second/nothing"]);
+    expect(state.prompts[0]).toContain("<focus>\nfirst\n");
+    expect(state.prompts[1]).toContain("<focus>\nsecond\n");
+  });
+
+  it("does not displace a retry in flight when a new request arrives", async () => {
+    const prompts: string[] = [], heard: string[] = [];
+    let release = () => {};
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const { review } = harness({ engine: () => ({ generateText: async (prompt) => {
+      prompts.push(prompt);
+      if (prompts.length === 1) throw new Error("offline");
+      if (prompts.length === 2) await hold;
+      return CREATE;
+    } }) });
+    expect((await review.reviewNow(BOT.id, "thread-a", "first")).state).toBe("failed");
+    const retry = review.run(BOT.id, "thread-a");
+    const second = await review.reviewNow(BOT.id, "thread-a", "second", (r) => heard.push(r.state));
+    release();
+    await retry;
+    await settle(review);
+    expect(second.state).toBe("queued");
+    expect(prompts.map((p) => p.match(/<focus>\n(.*?)\n<\/focus>/)?.[1])).toEqual(["first", "first", "second"]);
+    expect(heard).toEqual(["applied"]);
+  });
 });
