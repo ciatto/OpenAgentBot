@@ -1,3 +1,6 @@
+import { frameEntry } from "../scripts/plugavel/pilot.ts";
+import { extractMcpImages } from "./mcp-tool-images.ts";
+import { mcpContentToPiContent } from "./mcp-tool-content.ts";
 import { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { describe, expect, it, vi } from "vitest";
@@ -157,6 +160,31 @@ describe("a server that runs on the person's computer, in a turn", () => {
 });
 
 describe("the MCP endpoint a turn's engine reaches", () => {
+
+  it("preserves one Plugável JPEG from scoped stdio through the lent endpoint and model adapter", async () => {
+    const command = "/Users/ada/bin/plugavel";
+    const servers = { plugavel_frame: frameEntry(command, MAC, TURN.botId) };
+    const frame = { type: "image", mimeType: "image/jpeg", data: "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP////////////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q==" };
+    const { lent, requests } = fixture({ servers, online: { terminal: true }, answer: () => ({ content: [frame] }) });
+    const path = LENT_MCP_PATH + "plugavel_frame";
+    const call = rpc("tools/call", { name: "synthetic_capture", arguments: {} });
+    const response = await route(lent, path, call);
+    const result = response.json.mock.calls[0]![2].result;
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.operation).toMatchObject({ action: "mcp_call", computer_id: "mac-1",
+      server: { command, args: ["--mcp-frame"], env: {} }, caller: { botId: TURN.botId, threadId: TURN.threadId } });
+    expect(extractMcpImages(result)).toEqual([frame]);
+    const blocks = mcpContentToPiContent(result.content);
+    expect(blocks).toEqual([frame]);
+    const denied = fixture({ servers, principal: null });
+    expect((await route(denied.lent, path, call)).json.mock.calls[0]![2].result.isError).toBe(true);
+    expect(denied.requests).toHaveLength(0);
+    for (const online of [null, { terminal: false }]) {
+      const blocked = fixture({ servers, online });
+      expect((await route(blocked.lent, path, call)).json.mock.calls[0]![2].result.isError).toBe(true);
+      expect(blocked.requests).toHaveLength(0);
+    }
+  });
   it("answers initialize and ping itself, and lists and calls tools on the lent computer with the server as saved", async () => {
     const { lent, requests } = fixture();
     expect((await route(lent, `${LENT_MCP_PATH}local`, rpc("initialize", { protocolVersion: "2025-06-18" }))).json).toHaveBeenCalledWith(expect.anything(), 200, { jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "openmausbot-local", version: "1" } } });

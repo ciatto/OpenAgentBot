@@ -1,0 +1,13 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Plugável | Piloto sintético</title>
+<style>body{background:#102640;color:white;text-align:center;font:5vw system-ui}strong{display:block;font: bold 17vw monospace;color:#74ebcb}small{font-size:2vw}</style>
+<h1>Plugável</h1><strong></strong><small></small>
+<script type="module">
+const bytes = crypto.getRandomValues(new Uint8Array(4));
+const hex = data => Array.from(data, n => n.toString(16).padStart(2,"0")).join("");
+const code = hex(bytes).toUpperCase();
+document.querySelector("strong").textContent = code;
+const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code));
+document.querySelector("small").textContent = "SHA-256 · " + hex(new Uint8Array(hash)).slice(0,16);
+</script></html>
