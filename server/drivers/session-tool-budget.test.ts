@@ -303,6 +303,21 @@ describe("the session's tool budget over every server", () => {
     expect(logged).toContain(`[mcp] composio: the engine refuses 1 tool(s) whose name as mcp_composio_<tool> is over 64 characters or not [a-zA-Z0-9_-]: ${long.name}`);
   });
 
+  it("serves a relay whose recorded tool names the engine refuses through a tool search, and does not log a refusal", () => {
+    const recordsDir = mkdtempSync(join(tmpdir(), "stb-"));
+    const geston = relay("geston", SPAWNED_PROXIES.mcpRemote);
+    const dotted = ["capability_get", "capability_pack", "capability_search", "describe_tool", "invoke", "invoke_read"]
+      .map((suffix) => ({ name: `geston.${suffix}`, description: "d", inputSchema: { type: "object" } }));
+    toolsForSessionShare(dotted, envOf(plan([geston], recordsDir).planned[0]!));
+    const { planned, logged } = plan([geston], recordsDir);
+    const directory = JSON.parse(envOf(planned[0]!).OMB_REMOTE_MCP_DIRECTORY!) as { name: string; always?: boolean };
+    expect(directory).toMatchObject({ name: "geston", always: true });
+    expect(logged.join("\n")).not.toContain("the engine refuses");
+    const listed = new ToolDirectory(dotted as readonly CatalogTool[]).listed({ server: "geston" });
+    expect(listed.map((tool) => tool.name)).toEqual(["search_tools", "describe_tool", "call_tool"]);
+    for (const tool of listed) expect(`mcp_geston_${tool.name}`).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
+  });
+
   it("reaches the relays by stdio and own servers by URL or stdio alike, OMB_OWN_MCP_HTTP=0 included", () => {
     const init = { agentInfo: { name: "Antigravity ACP Server" } };
     for (const transport of ["advertised", "stdio"] as const) {
