@@ -23,6 +23,8 @@ export const ANTIGRAVITY_CLI_TOOL_BUDGET = 55_000;
  * server prefixes. Sessions that only just pass the budget keep every tool, as the CLI does. */
 export const TOOL_KEEP_HEADROOM = 2_000;
 
+const TEAM_CONTROLS = new Set(["assignment_status", "list_bots", "list_room_targets", "post_to_thread", "tool_result_read"]);
+
 /** The value of OMB_TOOL_SCHEMA_PROFILE that gives a server its share of a session's budget, in bytes. */
 const SHARE_PREFIX = "listShare:";
 
@@ -236,7 +238,7 @@ export interface FittedToolList<T> { tools: T[]; bytes: number; from: number; le
 /** `tools` as this engine is shown them within `share` bytes. A list that cannot fit takes every tool to its shortest,
  * with PROTECTED_TOOLS shrunk further, then leaves out its largest other tools until it fits. Protected tools stay even
  * when they alone are over the share. */
-export function fitToolListToShare<T extends ListedTool>(tools: readonly T[], share: number): FittedToolList<T> {
+export function fitToolListToShare<T extends ListedTool>(tools: readonly T[], share: number, nativeAgents = false): FittedToolList<T> {
   const compacted = withCompactSchemas(tools);
   const from = definitionListBytes(compacted);
   const { level, fits } = descriptionLevelFor(compacted, share);
@@ -247,6 +249,7 @@ export function fitToolListToShare<T extends ListedTool>(tools: readonly T[], sh
     fitted = fitted.map((tool, index) => (PROTECTED_TOOLS.includes(tool.name) ? smallest(nested[index]!) : tool));
     let bytes = definitionListBytes(fitted);
     const largestFirst = fitted.filter((tool) => !PROTECTED_TOOLS.includes(tool.name)).sort((a, b) => definitionBytes(b) - definitionBytes(a));
+    if (nativeAgents) largestFirst.sort((a, b) => Number(TEAM_CONTROLS.has(a.name)) - Number(TEAM_CONTROLS.has(b.name)));
     for (const tool of largestFirst) {
       if (bytes <= share) break;
       bytes -= definitionBytes(tool);
@@ -264,14 +267,14 @@ export function unfitNote(fitted: Pick<FittedToolList<unknown>, "bytes" | "left"
 }
 
 /** A tools/list `tools` array under OMB_TOOL_SCHEMA_PROFILE `profile`: fitted when the profile is a share, else as it came. */
-export function toolsForShareProfile<T extends ListedTool>(tools: readonly T[], profile: unknown, log?: (line: string) => void): readonly T[] {
+export function toolsForShareProfile<T extends ListedTool>(tools: readonly T[], profile: unknown, log?: (line: string) => void, nativeAgents = false): readonly T[] {
   const share = toolListShare(profile);
   if (share === undefined) return tools;
   // The agents server is built for every request of a turn, its calls included: a list already fitted is reused.
-  const key = `${share}\0${JSON.stringify(tools)}`;
+  const key = `${nativeAgents}:${share}\0${JSON.stringify(tools)}`;
   const known = FITTED.get(key);
   if (known) return known as T[];
-  const fitted = fitToolListToShare(tools, share);
+  const fitted = fitToolListToShare(tools, share, nativeAgents);
   if (!fitted.fits) log?.(unfitNote(fitted, share));
   if (FITTED.size >= FITTED_KEPT) FITTED.delete(FITTED.keys().next().value!);
   FITTED.set(key, fitted.tools);
