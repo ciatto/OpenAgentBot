@@ -318,6 +318,16 @@ describe("the session's tool budget over every server", () => {
     for (const tool of listed) expect(`mcp_geston_${tool.name}`).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
   });
 
+  it("reserves native control capacity from a yielding relay without growing the total", () => {
+    const recordsDir = mkdtempSync(join(tmpdir(), "stb-"));
+    const tools = Array.from({ length: 350 }, (_, i) => ({ name: `app_${i}`, description: "x".repeat(50) }));
+    recordToolList(toolListRecordPath(recordsDir, "b1", "composio"), tools);
+    const planned = withSessionToolBudget([agents, composio], 12_000, { recordsDir, env: {}, log: () => {} });
+    const bytes = Number(envOf(planned[0]!)[TOOL_SCHEMA_PROFILE_ENV]!.split(":")[1]);
+    expect(bytes).toBeGreaterThanOrEqual(6_000);
+    expect(bytes + Number(envOf(planned[1]!)[TOOL_LIST_SHARE_ENV])).toBeLessThanOrEqual(12_000 + TOOL_KEEP_HEADROOM);
+  });
+
   it("budgets the listed directory after a model switch and a fresh plan, without merging names or identities", () => {
     const recordsDir = mkdtempSync(join(tmpdir(), "stb-"));
     const remote = relay("ciatto", SPAWNED_PROXIES.mcpRemote);
