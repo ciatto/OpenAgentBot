@@ -103,3 +103,13 @@ test("billing mode and source must be homogeneous, explicit and metered for USD 
   assert.equal(r.metrics.meteredEstimatedUsd.known, 1);
   assert.equal(r.metrics.meteredEstimatedUsd.totalKnown, 0.25);
 });
+
+test("blank identifiers invalidate an attested window without merging unrelated turns", async () => {
+  for (const field of ["botId", "threadId", "turnId", "model"]) {
+    const report = await attested([row(), row({ [field]: " \t " })]);
+    assert.equal(report.skippedRows, 1, field);
+    assert.equal(report.completed, 1);
+    assert.equal(report.windowCoverage, "invalid");
+    assert.equal(report.metrics.input.totalKnown, null);
+  }
+});
