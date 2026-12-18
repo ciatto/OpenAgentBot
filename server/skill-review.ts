@@ -135,6 +135,11 @@ function entriesFor(messages: readonly ReviewMessage[], bot: { id: string; name:
 function fullLine(entry: Entry): string {
   if (entry.role === "tool") return `  [tool] ${entry.text}`;
   if (entry.role === "skill") return `  [${entry.text}]`;
+  if (entry.role === "person" && entry.text.trim().length > FULL_LINE_MAX) {
+    const text = entry.text.trim();
+    const extra = text.length <= FULL_LINE_MAX + 500 ? text.slice(FULL_LINE_MAX) : "…" + text.slice(-500);
+    return `Person: ${text.slice(0, FULL_LINE_MAX)}${extra}`;
+  }
   return `${entry.speaker}: ${clip(entry.text, FULL_LINE_MAX)}`;
 }
 
@@ -717,6 +722,7 @@ export function createSkillReview(deps: SkillReviewDeps): SkillReview {
     const fingerprint = counter && !counter.signal && covered.steps > 0
       ? createHash("sha256").update(JSON.stringify([
           bot.name, conversation.room, conversation.messages.at(-1)?.turnId, transcript,
+          conversation.messages.filter((message) => message.role === "user").map((message) => message.text),
           skills.map(({ name, description, enabled, editable, sha256 }) => [name, description, enabled, editable, sha256]),
           [...kept],
         ])).digest("hex")
