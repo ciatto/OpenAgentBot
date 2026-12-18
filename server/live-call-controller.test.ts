@@ -1105,6 +1105,18 @@ describe("LiveCallController relay", () => {
 
   describe("a spoken request to hang up", () => {
     const closes = (t: ReturnType<typeof setup>) => t.socket().sent.filter((e) => e.type === "session.close");
+    it("closes once after a Portuguese request at the end of a long turn", async () => {
+      const t = await live();
+      const text = "Tudo certo com o projeto. ".repeat(40) + "Pode desligar, tá? A conversa, a chamada";
+      hear(t, text, 100);
+      await delegate(t, "del_1", 400);
+      hear(t, "Pode desligar", 1_000);
+      await delegate(t, "del_2", 1_300);
+      await vi.advanceTimersByTimeAsync(GOODBYE_MS);
+      expect(t.deps.send).not.toHaveBeenCalled();
+      expect(closes(t)).toHaveLength(1);
+    });
+
 
     it("says goodbye, then ends the call the way the End button does", async () => {
       const t = await live();
