@@ -260,6 +260,18 @@ describe("the scheduler", () => {
     expect(state.prompts[2]).toContain("Corrija o formato");
   });
 
+  it.each([2999, 3000, 3001])("shows an insertion when a %i character message grows", async (length) => {
+    const messages = [say("user", "x".repeat(length)), say("bot", "done", "same")];
+    const { review, state } = harness({ answer: () => '{"changes":[]}', transcript: () => ({ messages, room: false }) });
+    for (const insertion of ["", "EDITADO" + "y".repeat(600), "EDITADO" + "y".repeat(600)]) {
+      messages[0] = say("user", "x".repeat(2700) + insertion + "x".repeat(length - 2700));
+      review.noteTurn(BOT.id, "thread-a", 3);
+      await review.run(BOT.id, "thread-a");
+    }
+    expect(state.prompts).toHaveLength(2);
+    expect(state.prompts[1]).toContain("EDITADO");
+  });
+
   it("invalidates on edits outside the visible excerpt in the same turn", async () => {
     const messages = [say("user", "a".repeat(5000)), say("bot", "done", "same")];
     const { review, state } = harness({ answer: () => '{"changes":[]}', transcript: () => ({ messages, room: false }) });
