@@ -13,7 +13,7 @@ import { chatToolLimitFor, chatToolLimitKey } from "../tool-count-limit.ts";
 import { conversationServerRank } from "../tool-usage.ts";
 import { modelContextWindow } from "../model-context-window.ts";
 import { assertImageTransport, chatImageBudget, chatToolImages, chatUserContent, type ChatContentPart } from "./chat-images.ts";
-import { museBudget, museContext } from "./muse-budget.ts";
+import { MusePromptLimitError, museBudget, museContext } from "./muse-budget.ts";
 import { promptHalves, volatileContextNote, withContextNote } from "./prompt-split.ts";
 import { createChatToolApproval, refusal } from "./chat-tool-approval.ts";
 import { ChatProtocolError, ChatReasoningDetails, ChatToolCalls, CUT_REPLY_NOTE, cutReplyContinues, cutReplyWillContinue, object, redactAskQuestions, replayableToolCalls, toolArguments, type ChatToolCall } from "./openai-chat-protocol.ts";
@@ -240,7 +240,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
         : timeoutController.signal;
 
       const served = options.servedModel ? await prepareChatModel(() => options.servedModel!(model), activeSignal) : model;
-      try { museBudget(model, messages); } catch (error) { throw new ChatProtocolError(asError(error).message); }
+      museBudget(model, messages);
       const requestBody = options.requestBody(served, messages, stream, variant, threadId, model);
       const effort = selectedReasoningEffort(requestBody, route, variant, options.selectedReasoning?.(model, variant));
       const payload = JSON.stringify(route === "responses"
@@ -261,7 +261,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
         signal: activeSignal,
       });
       const failure = (status: number, body: string): Error => {
-        if (model === "muse/chat" && status === 400 && body.includes("prompt_too_large")) return new ChatProtocolError("muse/chat exceeded the 16384-byte prompt limit.");
+        if (model === "muse/chat" && status === 400 && body.includes("prompt_too_large")) return new MusePromptLimitError("muse/chat exceeded the 16384-byte prompt limit.");
         const plain = options.plainRefusal?.(status, body); if (plain) return new Error(plain);
         const message = `${options.httpErrorLabel} HTTP ${status}${body ? `: ${httpErrorDetail(body)}` : ""}`;
         const refused = tools.length ? routeRefusal(route, status, body) : null;
@@ -477,7 +477,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
     let record: DeliveredUserMessage | undefined;
     const textTrim = createTextTrimTracker(turn.ephemeral === true);
     const replies: string[] = [];
-    const serversKey = turn.botId ?? turn.threadId;
+    let serversKey = turn.botId ?? turn.threadId;
     const retainImages = chatImageBudget();
     let model = turn.model || options.models().default;
     const maskable = (value: unknown): value is string => typeof value === "string" && value.length >= 8; // a short placeholder key ("1") would redact every match
@@ -560,8 +560,12 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
         abort.signal.throwIfAborted();
         if (options.computerUse && turn.images?.length && seesImages(turn)) assertImageTransport(options.apiUrl);
         ({ messages, record, trim: textTrim.previous } = messagesFor(turn, model));
+        museBudget(model, messages);
         request = messages.at(-1)!;
-        const room = options.localModel ? createContextRoom(() => windowOf(model), request) : undefined;
+        const preserveAutomationContext = turn.automationRun === true && /(?:^|[/.:_-])(?:gpt-oss|qwen)(?:$|[/.:_0-9-])/i.test(model);
+        if (preserveAutomationContext) serversKey = JSON.stringify([serversKey, "automation"]);
+        const preserveMessages = preserveAutomationContext || model === "muse/chat";
+        const room = options.localModel && !preserveMessages ? createContextRoom(() => windowOf(model), request) : undefined;
         for (const message of messages) retainImages(message.content);
         emit({ ...base(turn.threadId, turnId), type: "session.started", sessionId: null, model });
         const parsed = parseToolScope(turn.toolScope);
@@ -573,7 +577,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
         // (on its first turn, for whatever starts within a short grace).
         const pinnedServers = listedServers.get(serversKey);
         tools = await mountChatTools(toolsOff ? undefined : withHostFileTools(turn.integrations), abort.signal, options.computerUse, scope, turn.mcpCallTimeoutMs,
-          toolSchemaProfileFor({ url: options.apiUrl, model }), turn.cwd ?? turn.toolResultFolder, safeText, chatToolLimitFor(options.apiUrl, model), { background: !options.localModel, waitFor: pinnedServers ? new Set(pinnedServers) : undefined, graceMs: pinnedServers ? undefined : FIRST_TURN_START_GRACE_MS, pinned: pinnedServers, conversation: turn.threadId, contextWindow: windowOf(model) ?? modelContextWindow(model), rank: conversationServerRank(turn.botId, turn.threadId), notice: ({ message, text }) => emit({ ...base(turn.threadId, turnId), type: "runtime.notice", message: safeText(message), text }) });
+          toolSchemaProfileFor({ url: options.apiUrl, model }), turn.cwd ?? turn.toolResultFolder, safeText, chatToolLimitFor(options.apiUrl, model), { background: !options.localModel, waitFor: pinnedServers ? new Set(pinnedServers) : undefined, graceMs: pinnedServers ? undefined : FIRST_TURN_START_GRACE_MS, pinned: pinnedServers, conversation: turn.threadId, contextWindow: windowOf(model) ?? modelContextWindow(model), maxExtraToolChars: preserveAutomationContext ? 0 : undefined, rank: conversationServerRank(turn.botId, turn.threadId), notice: ({ message, text }) => emit({ ...base(turn.threadId, turnId), type: "runtime.notice", message: safeText(message), text }) });
         noteToolBudget(turn.botId, tools.budget);
         for (const message of chatToolNotices(tools)) emit({ ...base(turn.threadId, turnId), type: "runtime.notice", message: safeText(message) });
         let limitNoticeShown = false;
@@ -616,7 +620,7 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
                 if (shown) delta(shown, streamKind);
               }, tools.definitions, turn.variant, turn.threadId, { headerContext });
               // A reply cut off at the token limit may be a call cut short; running half of one is worse than saying so.
-              cutOff = Boolean(room && tools.definitions.length && completion.finishReason === "length");
+              cutOff = Boolean((room || preserveAutomationContext) && tools.definitions.length && completion.finishReason === "length");
               if (cutOff && holdback) completion = { ...completion, text: holdback.said() };
               const written = holdback && !completion.toolCalls.length && completion.finishReason !== "length" ? textToolCalls(completion.text, tools.definitions) : null;
               unreadable = written?.kind === "unreadable" && !askedAgain;
@@ -653,13 +657,22 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
                 for (const message of messages) delete message.reasoning_content;
                 continue;
               }
+              if (error instanceof MusePromptLimitError && seenCalls.size) {
+                throw new MusePromptLimitError(`${error.message} Earlier tool calls may have taken effect. Check their receipts before trying again.`);
+              }
               // A provider refuses an oversized request before running anything, so a smaller copy may go again.
               if (error instanceof RequestTooLargeError && !abort.signal.aborted) {
                 if (error.window) refusedWindows.set(model, error.window);
-                const resend = resends < resendsAllowed(error) ? smallerResend(messages, request, error.bytes, error.fits) : null;
+                const resend = !preserveMessages && resends < resendsAllowed(error) ? smallerResend(messages, request, error.bytes, error.fits) : null;
                 native("out", { refused: "request_too_large", bytes: error.bytes, ...(resend ? { before: resend.before, after: resend.after } : {}) });
                 console.warn(`${options.driverKind}: ${model} refused a ${error.bytes}-byte request as too large; ${resend ? `resending smaller (${sizeChange(resend.before, resend.after)})` : "not resending"}`);
-                if (!resend) throw new ChatProtocolError(requestTooLargeMessage(options.models().options.find((option) => option.id === model)?.label ?? model));
+                if (!resend) {
+                  const label = options.models().options.find((option) => option.id === model)?.label ?? model;
+                  if (preserveMessages && seenCalls.size) throw new ChatProtocolError(
+                    `The context window for ${label} was full. Earlier tool calls may have taken effect. Check their receipts before trying again.`,
+                  );
+                  throw new ChatProtocolError(requestTooLargeMessage(label));
+                }
                 messages.splice(0, messages.length, ...resend.messages);
                 resends += 1;
                 emit({ ...base(turn.threadId, turnId), type: "turn.retrying", attempt: resends, delayMs: 0, reason: "request_too_large" });
@@ -718,8 +731,8 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
           const replied = Boolean(reply.trim() || prefix); if (replied) answer.add(shownReply);
           if (!willContinue) answer.end();
           abort.signal.throwIfAborted();
-          if (cutOff && room) {
-            if (cutOffs++) throw new ChatProtocolError(cutOffMessage(windowOf(model), completion.usage));
+          if (cutOff) {
+            if (!room || cutOffs++) throw new ChatProtocolError(cutOffMessage(windowOf(model), completion.usage));
             if (completion.text.trim()) messages.push({ role: "assistant", content: completion.text });
             const shrunk = room.afterCutOff(messages, tools.definitions);
             native("in", { cutOff: "length", ...(shrunk ? { tokensBefore: shrunk.before, tokensAfter: shrunk.after } : {}) });
