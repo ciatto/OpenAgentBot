@@ -12,6 +12,7 @@ import {
   SELECTION_EXCLUDES,
   ToolDirectory,
   bounded,
+  refusedToolNames,
   searchesCatalog,
   type CatalogTool,
   type DirectoryContext,
@@ -314,7 +315,8 @@ function currentCatalog(signal: AbortSignal): Promise<Catalog> {
         check: argumentProblems,
       });
       if (directory?.record) recordToolList(directory.record, upstream.filter((tool) => allowed(tool.name)));
-      searching ||= directory?.always === true || searchesCatalog(tools.tools);
+      searching ||= directory?.always === true || searchesCatalog(tools.tools)
+        || refusedToolNames(directory?.server ?? "", tools.tools).length > 0;
       const built = { tools, searched: searching };
       if (generation === started) catalog = built;
       return built;
