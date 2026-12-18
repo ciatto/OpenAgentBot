@@ -270,6 +270,7 @@ describe("the scheduler", () => {
     }
     expect(state.prompts).toHaveLength(2);
     expect(state.prompts[1]).toContain("Corrija o formato");
+    expect(state.prompts[1]).toContain("aaaBzzz");
   });
 
   it("collapses consecutive matching tool lines but retains failure and recovery", () => {
