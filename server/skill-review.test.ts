@@ -260,6 +260,18 @@ describe("the scheduler", () => {
     expect(state.prompts[2]).toContain("Corrija o formato");
   });
 
+  it("invalidates on edits outside the visible excerpt in the same turn", async () => {
+    const messages = [say("user", "a".repeat(5000)), say("bot", "done", "same")];
+    const { review, state } = harness({ answer: () => '{"changes":[]}', transcript: () => ({ messages, room: false }) });
+    for (const middle of ["A", "B", "B"]) {
+      messages[0] = say("user", "a".repeat(3000) + middle + "z".repeat(2000) + "Corrija o formato");
+      review.noteTurn(BOT.id, "thread-a", 3);
+      await review.run(BOT.id, "thread-a");
+    }
+    expect(state.prompts).toHaveLength(2);
+    expect(state.prompts[1]).toContain("Corrija o formato");
+  });
+
   it("collapses consecutive matching tool lines but retains failure and recovery", () => {
     const messages = [tool("a", "Read"), tool("a", "Read"), tool("a", "Read", { ok: false }), tool("a", "Read")];
     expect(reviewTranscript(messages, BOT, false)).toContain("Read [×2]\\n  [tool] Read (failed)\\n  [tool] Read");
