@@ -189,9 +189,19 @@ export function createMcpServerRoutes(deps: McpServerRouteDeps): RouteHandler {
       const name = typeof body?.name === "string" ? body.name : "";
       const parsed = parseMcpServerMutation(name, mcpServerBody(body));
       if (!parsed.ok) return json(res, 400, { error: parsed.error });
+      const onlyBotId: unknown = body?.onlyBotId;
+      if (onlyBotId !== undefined) {
+        if (!ownsVault() || deps.teamCloud) return json(res, 403, { error: "A bot-specific public connection requires a personal workspace owner." });
+        if (typeof onlyBotId !== "string" || !deps.bot(onlyBotId)) return json(res, 404, userError("serverError.bot.missing"));
+        if (!isRemoteMcpServer(parsed.server) || !parsed.server.url.startsWith("https://") ||
+            Object.keys(parsed.server.headers).length || parsed.server.oauth || parsed.server.runsOn) {
+          return json(res, 400, { error: "A bot-specific public connection requires an HTTPS server with no credentials or device binding." });
+        }
+      }
       const placed = deps.place ? await deps.place(parsed.server, auth) : { ok: true as const, server: parsed.server };
       if (!placed.ok) return json(res, 409, { error: placed.error });
-      const added = config.add(name, placed.server, vaultKeysOf(body, ownsVault()));
+      const server = typeof onlyBotId === "string" ? { ...placed.server, bot: onlyBotId } : placed.server;
+      const added = config.add(name, server, onlyBotId === undefined ? vaultKeysOf(body, ownsVault()) : undefined);
       if (added.status < 300) deps.connectionHealth?.added("mcp", name, auth.kind === "session" ? auth.session.email ?? null : null);
       return answer(res, json, added);
     }
