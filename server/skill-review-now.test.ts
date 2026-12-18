@@ -194,4 +194,84 @@ describe("Review this now", () => {
     expect(state.prompts).toHaveLength(2);
     expect(state.prompts[1]).toContain("<focus>\nagain\n</focus>");
   });
+  it("keeps simultaneous busy requests FIFO with private, independent results", async () => {
+    const { review, state } = harness();
+    state.busy = true;
+    const heard: string[] = [];
+    const reports = await Promise.all(["private-first", "private-second", ""].map((focus) =>
+      review.reviewNow(BOT.id, "thread-a", focus, (report) => {
+        heard.push(focus + "/" + report.state);
+        state.answer = JSON.stringify({ changes: [] });
+      })));
+    expect(reports.map((r) => r.state)).toEqual(["queued", "queued", "queued"]);
+    expect(readFileSync(join(dir, "skill-review.json"), "utf8")).not.toContain("private-");
+    state.busy = false;
+    review.botSettled(BOT.id);
+    await settle(review);
+    expect(state.prompts.map((p) => p.match(/<focus>\n(.*?)\n<\/focus>/)?.[1])).toEqual(["private-first", "private-second", undefined]);
+    expect(heard).toEqual(["private-first/applied", "private-second/nothing", "/nothing"]);
+  });
+
+  it("isolates queued failures and discards dropped requests before thread reuse", async () => {
+    const prompts: string[] = [], heard: string[] = [];
+    const { review, state } = harness({ engine: () => ({ generateText: async (prompt) => {
+      prompts.push(prompt);
+      if (prompts.length === 1) throw new Error("offline");
+      return CREATE;
+    } }) });
+    state.busy = true;
+    const ask = (focus: string) => review.reviewNow(BOT.id, "thread-a", focus, (r) => heard.push(focus + "/" + r.state));
+    await ask("discarded");
+    review.dropThread("thread-a");
+    await Promise.all([ask("alpha"), ask("beta")]);
+    state.busy = false;
+    review.botSettled(BOT.id);
+    await settle(review);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]).toContain("<focus>\nalpha\n");
+    expect(prompts[1]).toContain("<focus>\nbeta\n");
+    expect(heard).toEqual(["alpha/failed", "beta/applied"]);
+  });
+
+  it("retries a lone failure with its focus and reports only once", async () => {
+    const prompts: string[] = [], heard: string[] = [];
+    const { review, state } = harness({ engine: () => ({ generateText: async (prompt) => {
+      prompts.push(prompt);
+      if (prompts.length === 1) throw new Error("offline");
+      return CREATE;
+    } }) });
+    state.busy = true;
+    await review.reviewNow(BOT.id, "thread-a", "retry-focus", (r) => heard.push(r.state));
+    state.busy = false;
+    review.botSettled(BOT.id);
+    await settle(review);
+    expect(prompts).toHaveLength(1);
+    await review.run(BOT.id, "thread-a");
+    expect(prompts).toHaveLength(2);
+    for (const prompt of prompts) expect(prompt).toContain("<focus>\nretry-focus\n");
+    expect(heard).toEqual(["failed"]);
+  });
+
+  it("preserves both chat requests across deferred application and isolates other threads", async () => {
+    const { review, state } = harness();
+    const heard: string[] = [];
+    let release = () => {};
+    state.hold = new Promise<void>((resolve) => { release = resolve; });
+    const first = review.reviewNow(BOT.id, "thread-a", "initial", (r) => heard.push(r.state));
+    state.busy = true;
+    review.noteTurn(BOT.id, "thread-a", 0, "asked", "one");
+    review.noteTurn(BOT.id, "thread-a", 0, "asked", "two");
+    await review.reviewNow(BOT.id, "thread-b", "other");
+    expect(readFileSync(join(dir, "skill-review.json"), "utf8")).not.toContain('"focus"');
+    release();
+    expect((await first).state).toBe("deferred");
+    expect(heard).toEqual([]);
+    state.busy = false;
+    review.botSettled(BOT.id);
+    await settle(review);
+    const focuses = state.prompts.map((p) => p.match(/<focus>\n(.*?)\n<\/focus>/)?.[1]);
+    expect(focuses.filter((f) => f !== "other")).toEqual(["initial", "one", "two"]);
+    expect(focuses.filter((f) => f === "other")).toHaveLength(1);
+    expect(heard).toEqual(["applied"]);
+  });
 });
