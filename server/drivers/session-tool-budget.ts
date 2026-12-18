@@ -35,6 +35,8 @@ const GATE = /(?:^|[\\/])mcp-gate\.[jt]s$/;
 const REMOTE = /(?:^|[\\/])mcp-remote-proxy\.[jt]s$/;
 const SEARCH_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
 const REMOTE_DIRECTORY_ENV = "OMB_REMOTE_MCP_DIRECTORY";
+const NATIVE_CONTROL_RESERVE = 6_000;
+const RELAY_MIN_SHARE = 2_000;
 
 type Env = Array<{ name: string; value: string }>;
 type Stdio = Extract<AcpMcpServer, { command: string }>;
@@ -133,6 +135,16 @@ export function withSessionToolBudget(servers: AcpMcpServer[], budget: number, o
     const refused = typeof entry.tools === "number" || (entry.kind === "relay" && entry.searched)
       ? [] : cliRefusedToolNames(entry.server.name, entry.tools);
     if (refused.length) log(`[mcp] ${entry.server.name}: the engine refuses ${refused.length} tool(s) whose name as mcp_${entry.server.name}_<tool> is over 64 characters or not [a-zA-Z0-9_-]: ${refused.join(", ")}`);
+  }
+  const native = sized.findIndex((entry) => entry.kind === "own" && entry.server.name === "agents");
+  if (native >= 0 && !fits) {
+    const donors = yields();
+    for (let i = 0; i < sized.length && shares[native]! < NATIVE_CONTROL_RESERVE; i++) {
+      if (!donors[i]) continue;
+      const transfer = Math.min(NATIVE_CONTROL_RESERVE - shares[native]!, Math.max(0, shares[i]! - RELAY_MIN_SHARE));
+      shares[i] = shares[i]! - transfer;
+      shares[native] = shares[native]! + transfer;
+    }
   }
   const shareOf = new Map(sized.map((entry, index) => [entry.server, shares[index]!]));
   return planned.map((entry) => {
