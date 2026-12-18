@@ -49,6 +49,10 @@ test("recent opt-outs and receipts count toward the UTF-8 limit", () => {
     assert.equal(context.volatile, history);
     const check = () => museBudget(model, [user(context.volatile)]);
     if (bytes > 16_384) assert.throws(check, /UTF-8 byte limit/);
-    else assert.equal(check().total, bytes);
+    else {
+      const measured = check();
+      assert.ok(measured, "muse/chat must return a budget");
+      assert.equal(measured.total, bytes);
+    }
   }
 });
