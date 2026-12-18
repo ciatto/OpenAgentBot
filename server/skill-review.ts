@@ -734,11 +734,11 @@ export function createSkillReview(deps: SkillReviewDeps): SkillReview {
     const latest = conversation.messages.findLast((message) => message.role === "user" && message.kind === "text")?.text?.trim() ?? "";
     const chunks: string[] = [];
     const size = 512;
-    if ((previous || fingerprint) && latest.length > FULL_LINE_MAX + 500) {
+    if (previous || fingerprint) {
       for (let offset = 0; offset < latest.length && offset < TRANSCRIPT_MAX_CHARS; offset += size) {
         chunks.push(createHash("sha256").update(latest.slice(offset, offset + size)).digest("hex"));
       }
-      if (previous?.chunks.length) {
+      if (previous?.chunks.length && latest.length > FULL_LINE_MAX + 500) {
         const index = chunks.findIndex((hash, i) => hash !== previous.chunks[i]);
         if (index >= 0 && (index + 1) * size > FULL_LINE_MAX && index * size < latest.length - 500) {
           const excerpt = latest.slice(index * size - 128, (index + 1) * size + 512);
