@@ -911,7 +911,10 @@ export async function mountChatTools(integrations: SendTurnInput["integrations"]
         else if (computerUse && item.type === "image") images.push(chatImage(item));
         else unsupported += 1;
       }
-      if (result.structuredContent !== undefined) parts.push(JSON.stringify(result.structuredContent));
+      if (result.structuredContent !== undefined) {
+        const structured = JSON.stringify(result.structuredContent);
+        if (result.isError || result.content.length !== 1 || parts[0] !== structured) parts.push(structured);
+      }
       if (unsupported) parts.unshift(`[${unsupported} unsupported MCP content item(s) omitted. The operation may have taken effect, but its full result cannot be represented; inspect its state before retrying.]`);
       const body = parts.join("\n") || (images.length ? "Screenshot captured." : "(empty result)");
       const hint = tool.builtInBrowser ? loopbackNavigationHint(tool.name, args, body) : "";
