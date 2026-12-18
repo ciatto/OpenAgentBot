@@ -446,12 +446,18 @@ export function createOpenAIChatRuntime<Config>(options: RuntimeOptions<Config>)
     const halves = promptHalves(turn);
     const transcript = turn.transcript ?? [];
     const replay = conversations.replay(conversationKey(turn), transcript, model);
-    const context = museContext(model, halves.stable ?? turn.system ?? "", halves.volatile, turn.systemStableLayout, turn.systemVolatileLayout);
-    const volatile = context.volatile.trim();
-    const note = halves.stable === null || (!turn.mentionTurn && replay.volatile === volatile) ? ""
-      : volatileContextNote(volatile, Boolean(replay.volatile));
     const textOnly = (text: string) => !options.computerUse || seesImages(turn) || !(turn.images?.length || turn.videos?.length) ? text
       : `${text}\n\n${TEXT_ONLY_ATTACHMENT_NOTE}`;
+    const stable = halves.stable ?? turn.system ?? "";
+    const noteFor = (value: string) => halves.stable === null || (!turn.mentionTurn && replay.volatile === value) ? ""
+      : volatileContextNote(value, Boolean(replay.volatile));
+    const preview = model === "muse/chat" ? [
+      { role: "system", content: stable }, ...replay.history,
+      { role: "user", content: textOnly(withContextNote(noteFor(halves.volatile.trim()), turn.text)) },
+    ] : undefined;
+    const context = museContext(model, stable, halves.volatile, turn.systemStableLayout, turn.systemVolatileLayout, preview);
+    const volatile = context.volatile.trim();
+    const note = noteFor(volatile);
     const userTurn = note ? { ...turn, text: withContextNote(note, turn.text) } : turn;
     const content = options.computerUse && seesImages(turn) ? chatUserContent(userTurn) : textOnly(userTurn.text);
     const kept = turn.recalled ? turn.text.replace(`${turn.recalled}\n\n`, "") : turn.text;
