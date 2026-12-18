@@ -180,6 +180,7 @@ export interface SendTurnInput {
   /** Id, length and label of each section of systemStable, in order, so a driver can resend only the sections that changed. */
   systemStableLayout?: Array<[string, number, string]>;
   systemVolatile?: string;
+  systemVolatileLayout?: Array<[string, number, string]>;
   /** The team roster as it appears in systemStable. It changes whenever a bot is added, renamed or removed, so a per-thread
    * process keys on systemStable without it and a warm one gets a changed roster as a note (prompt-split.ts). */
   systemRoster?: string;
