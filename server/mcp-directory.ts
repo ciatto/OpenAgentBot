@@ -45,6 +45,17 @@ export function directoryCallTarget(name: string, args: unknown): string | undef
   return typeof target === "string" && target.trim() ? target : undefined;
 }
 
+/** The tool names an engine accepts, as `mcp_<server>_<tool>`: 1 to 64 of [a-zA-Z0-9_-] (measured on the native
+ * Antigravity CLI). A server whose tools carry a dot, like `geston.capability_get`, is refused whole, whatever
+ * their size; served through this directory instead, only search/describe/call are listed and the original name
+ * travels as a call_tool argument. */
+const ENGINE_TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
+
+/** The tools of `tools` an engine refuses for their name under server `server`. */
+export function refusedToolNames(server: string, tools: readonly { name: string }[]): string[] {
+  return tools.filter((tool) => !ENGINE_TOOL_NAME.test(`mcp_${server}_${tool.name}`)).map((tool) => tool.name);
+}
+
 export function searchesCatalog(tools: readonly CatalogTool[]): boolean {
   if (tools.length > LISTED_TOOLS_MAX || tools.some((tool) => isDirectoryTool(tool.name))) return true;
   let chars = 0;
