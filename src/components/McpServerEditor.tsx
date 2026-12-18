@@ -31,13 +31,12 @@ function where(draft: McpDraft): string {
 
 /** Add: one box for a link, a setup command or a config block, and the form only for what it couldn't fill. Edit: the
  * form, or with `fixKeys` only the header values, typed again. */
-export function McpServerEditor({ server, fixKeys = false, taken, team, busy, botOptions = [], onCancel, onSubmit }: {
+export function McpServerEditor({ server, fixKeys = false, taken, team, busy, onCancel, onSubmit }: {
   server?: McpServerListing;
   fixKeys?: boolean;
   taken: readonly string[];
   team: boolean;
   busy: boolean;
-  botOptions?: ReadonlyArray<{ id: string; name: string }>;
   onCancel: () => void;
   onSubmit: (items: McpServerSubmission[]) => void;
 }) {
@@ -48,7 +47,6 @@ export function McpServerEditor({ server, fixKeys = false, taken, team, busy, bo
   const keysOnly = fixKeys && server !== undefined && isRemoteMcpListing(server);
   const [details, setDetails] = useState(!adding && !keysOnly);
   const [onlyMe, setOnlyMe] = useState(true);
-  const [onlyBotId, setOnlyBotId] = useState("");
   const [error, setError] = useState<McpMessage | null>(null);
   const draft = drafts.length === 1 ? drafts[0]! : null;
   const setDraft = (update: (current: McpDraft) => McpDraft) => setDrafts((current) => current.length === 1 ? [update(current[0]!)] : current);
@@ -57,14 +55,12 @@ export function McpServerEditor({ server, fixKeys = false, taken, team, busy, bo
   const advanced = useAdvancedMode();
   const secretKept = Boolean(savedOAuth?.clientSecretConfigured && !draft?.oauthForgetSecret);
   const canKeepOwn = team && adding && draft !== null && soleKey(draft) !== null;
-  const canScopeBot = !team && adding && draft?.transport === "remote" && botOptions.length > 0;
 
   const paste = (value: string) => {
     setText(value);
     setError(null);
     const read = readMcpPaste(value, taken);
     setPasteError(read && !read.ok ? read.error : null);
-    setOnlyBotId("");
     setDrafts((current) => read?.ok ? read.servers.map(draftFromPaste) : !details ? [] : current.length === 1 ? current : [emptyDraft()]);
   };
 
@@ -74,8 +70,7 @@ export function McpServerEditor({ server, fixKeys = false, taken, team, busy, bo
       const prepared = withResultBudget(each.resultBudget, () => draftBody(each, server));
       if (!prepared.ok) { setError(prepared.error); return; }
       const ownKey = canKeepOwn && onlyMe ? soleKey(each) : null;
-      const body = canScopeBot && onlyBotId ? { ...prepared.body, onlyBotId } : prepared.body;
-      items.push({ name: each.name.trim(), body, ...(ownKey ? { ownKey } : canKeepOwn && !onlyMe ? { forTeam: true as const } : {}) });
+      items.push({ name: each.name.trim(), body: prepared.body, ...(ownKey ? { ownKey } : canKeepOwn && !onlyMe ? { forTeam: true as const } : {}) });
     }
     setError(null);
     onSubmit(items);
@@ -107,15 +102,6 @@ export function McpServerEditor({ server, fixKeys = false, taken, team, busy, bo
         <p role="status" className="mt-2 text-[12px] text-ink-secondary">
           {draft ? t("mcp.paste.foundOne", { name: draft.name, where: where(draft) }) : t("mcp.paste.foundMany", { count: drafts.length, names: drafts.map((each) => each.name).join(", ") })}
         </p>
-      )}
-      {canScopeBot && (
-        <label className="mt-3 block">
-          <span className={LABEL}>{t("skillsFinder.col.scope")}</span>
-          <select className={FIELD} value={onlyBotId} disabled={busy} onChange={(event) => setOnlyBotId(event.target.value)}>
-            <option value="">{t("settings.logins.allBots")}</option>
-            {botOptions.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}</option>)}
-          </select>
-        </label>
       )}
       {missing && (
         <div className="mt-3 space-y-3">

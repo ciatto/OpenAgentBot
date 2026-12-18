@@ -77,34 +77,6 @@ async function serve(options: { ownsVault?: boolean; keys?: Parameters<typeof cr
   return { cfg, post, changes, base, get: () => fetch(`${base}/api/mcp/servers`), remove: (name: string) => fetch(`${base}/api/mcp/servers/${name}`, { method: "DELETE" }) };
 }
 
-it("keeps a public HTTPS MCP server visible only to the selected bot", async () => {
-  const { post, cfg, base } = await serve({ bots: [{ id: "bot-sigma" }, { id: "bot-scout" }] });
-  const entry = { name: "public-finance", type: "http", url: "https://data.example.com/mcp", onlyBotId: "bot-sigma" };
-  expect((await post("/api/mcp/servers", { ...entry, onlyBotId: "bot-missing" })).status).toBe(404);
-  expect((await post("/api/mcp/servers", { ...entry, headers: { Authorization: "dummy" } })).status).toBe(400);
-  expect((await post("/api/mcp/servers", { ...entry, url: "http://data.example.com/mcp" })).status).toBe(400);
-  const added = await post("/api/mcp/servers", entry);
-  expect(added.status, await added.clone().text()).toBe(201);
-  expect(cfg.mcpServers?.["public-finance"]).toMatchObject({ bot: "bot-sigma", enabled: false });
-  expect(await (await fetch(`${base}/api/bots/bot-sigma/mcp-servers`)).json()).toEqual({ servers: [{ name: "public-finance", enabled: false, on: false }] });
-  expect(await (await fetch(`${base}/api/bots/bot-scout/mcp-servers`)).json()).toEqual({ servers: [] });
-  const enable = await fetch(`${base}/api/mcp/servers/public-finance`, {
-    method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: true }),
-  });
-  expect(enable.status, await enable.clone().text()).toBe(200);
-  expect(await (await fetch(`${base}/api/bots/bot-sigma/mcp-servers`)).json()).toEqual({ servers: [{ name: "public-finance", enabled: true, on: true }] });
-  expect(await (await fetch(`${base}/api/bots/bot-scout/mcp-servers`)).json()).toEqual({ servers: [] });
-});
-
-it("rejects bot-specific MCP setup outside personal ownership", async () => {
-  const { post, cfg } = await serve({ ownsVault: false, bots: [{ id: "bot-sigma" }] });
-  const add = await post("/api/mcp/servers", {
-    name: "public-finance", url: "https://data.example.com/mcp", onlyBotId: "bot-sigma",
-  });
-  expect(add.status).toBe(403);
-  expect(cfg.mcpServers).toEqual({});
-});
-
 it("says when a server is added, imported or removed on purpose, so a Cloud home's routines can wait while none is left", async () => {
   const { post, remove, changes } = await serve();
   const added = await post("/api/mcp/servers", { name: "warehouse", url: "https://data.example.com/mcp", headers: { Authorization: "" } });
