@@ -43,6 +43,7 @@ export const RECALL_OPEN =
 export const RECALL_CLOSE = "[end of recalled passages — the message follows]";
 
 export interface RecallPassage {
+  threadId?: string;
   source: "memory" | "conversation";
   memoryId?: string;
   label: string;
@@ -102,11 +103,22 @@ export function renderRecall(passages: readonly RecallPassage[], maxChars = RECA
   let length = lines.join("\n").length + RECALL_CLOSE.length + 1;
   let notes = 0;
   let conversations = 0;
+  const shown: { passage: RecallPassage; index: number }[] = [];
   for (const passage of passages) {
     const line = `[${notes + conversations + 1}] ${passage.label} (${day(passage.at)}): ${clean(passage.snippet)}`;
     if (length + line.length + 1 > maxChars) continue;
-    lines.push(line);
+    // Charge the original length so a repeat cannot admit another passage.
     length += line.length + 1;
+    let rendered = line;
+    if (passage.source === "conversation" && passage.threadId && passage.snippet.length >= 160) {
+      const first = shown.find(({ passage: prior }) => prior.threadId === passage.threadId &&
+        prior.label === passage.label && prior.snippet === passage.snippet);
+      if (first) {
+        const reference = `[${notes + conversations + 1}] ${passage.label} (${day(passage.at)}) — same excerpt as [${first.index}]`;
+        if (reference.length < line.length) rendered = reference;
+      } else shown.push({ passage, index: notes + conversations + 1 });
+    }
+    lines.push(rendered);
     if (passage.source === "memory") notes += 1;
     else conversations += 1;
   }
@@ -193,6 +205,7 @@ export function conversationPassages(input: RecallInput, query: string): RecallP
     .slice(0, CONVERSATION_HITS)
     .map((hit) => ({
       source: "conversation" as const,
+      threadId: hit.threadId,
       label: input.label(hit.threadId),
       at: hit.at,
       snippet: hit.kind === "digest" ? `[what you did] ${plain(hit.snippet)}` : `${input.author(hit)}: ${plain(hit.snippet)}`,
