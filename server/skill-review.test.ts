@@ -228,6 +228,43 @@ describe("the scheduler", () => {
     return { review, state, nextCall };
   }
 
+  it("reuses only valid automatic no-change reviews and respects new signals", async () => {
+    const { review, state } = harness({ answer: () => '{"changes":[]}' });
+    const run = async (signal?: "asked" | "tool-recovery", thread = "thread-a") => {
+      review.noteTurn(BOT.id, thread, 3, signal);
+      await review.run(BOT.id, thread);
+    };
+    await run();
+    await run();
+    expect(state.prompts).toHaveLength(1);
+    expect(review.status(BOT.id, "thread-a").steps).toBe(0);
+    await run(undefined, "thread-b");
+    state.sha.set("weekly-report", "f".repeat(64));
+    await run();
+    await run("asked");
+    await run("tool-recovery");
+    expect(state.prompts).toHaveLength(5);
+  });
+
+  it("never caches invalid output or skips corrections", async () => {
+    const messages = [say("user", "write a report")];
+    let answer = "invalid";
+    const { review, state } = harness({ answer: () => answer, transcript: () => ({ messages, room: false }) });
+    for (let i = 0; i < 3; i++) {
+      review.noteTurn(BOT.id, "thread-a", 3);
+      await review.run(BOT.id, "thread-a");
+      answer = '{"changes":[]}';
+      if (i === 1) messages.push(say("user", "Corrija o formato"));
+    }
+    expect(state.prompts).toHaveLength(3);
+    expect(state.prompts[2]).toContain("Corrija o formato");
+  });
+
+  it("collapses consecutive matching tool lines but retains failure and recovery", () => {
+    const messages = [tool("a", "Read"), tool("a", "Read"), tool("a", "Read", { ok: false }), tool("a", "Read")];
+    expect(reviewTranscript(messages, BOT, false)).toContain("Read [×2]\\n  [tool] Read (failed)\\n  [tool] Read");
+  });
+
   it("counts across turns and restarts, then reviews once the threshold is reached", async () => {
     const first = harness();
     first.review.noteTurn(BOT.id, "thread-a", 2, "tool-recovery");
