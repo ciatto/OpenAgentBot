@@ -542,7 +542,7 @@ export function createSkillReview(deps: SkillReviewDeps): SkillReview {
   const now = () => deps.now?.() ?? Date.now();
   const log = (line: string) => deps.log?.(`skill review: ${line}`);
   const counters = new Map<string, Counter>();
-  const unchanged = new WeakMap<Counter, string>();
+  const unchanged = new WeakMap<Counter, { fingerprint: string; chunks: string[] }>();
   const running = new Map<string, { threadId: string; controller: AbortController; done: Promise<ReviewReport> }>();
   const waiting = new Map<string, PendingApply>();
   const settling = new Map<string, ReturnType<typeof setTimeout>>();
@@ -713,10 +713,8 @@ export function createSkillReview(deps: SkillReviewDeps): SkillReview {
     }
     const engine = deps.engine(botId);
     if (!engine) return failed(botId, threadId, "this bot's engine cannot run a background review", covered);
-    const transcript = reviewTranscript(conversation.messages, bot, conversation.room);
+    let transcript = reviewTranscript(conversation.messages, bot, conversation.room);
     const skills = deps.skills(botId);
-    const shown = new Set(shownSkills(skills, transcript).shown);
-    const seen = seenInFull(skills, shown);
     const kept = keptSkills(skills, conversation.messages, botId);
     const counter = counters.get(key(botId, threadId));
     const fingerprint = counter && !counter.signal && covered.steps > 0
@@ -727,11 +725,29 @@ export function createSkillReview(deps: SkillReviewDeps): SkillReview {
           [...kept],
         ])).digest("hex")
       : undefined;
-    if (counter && fingerprint && unchanged.get(counter) === fingerprint) {
+    const previous = counter && unchanged.get(counter);
+    if (counter && fingerprint && previous?.fingerprint === fingerprint) {
       settleCounter(botId, threadId, covered);
       return { state: "nothing", applied: [], note: "Already reviewed unchanged evidence." };
     }
     if (counter) unchanged.delete(counter);
+    const latest = conversation.messages.findLast((message) => message.role === "user" && message.kind === "text")?.text?.trim() ?? "";
+    const chunks: string[] = [];
+    const size = 512;
+    if ((previous || fingerprint) && latest.length > FULL_LINE_MAX + 500) {
+      for (let offset = 0; offset < latest.length && offset < TRANSCRIPT_MAX_CHARS; offset += size) {
+        chunks.push(createHash("sha256").update(latest.slice(offset, offset + size)).digest("hex"));
+      }
+      if (previous?.chunks.length) {
+        const index = chunks.findIndex((hash, i) => hash !== previous.chunks[i]);
+        if (index >= 0 && (index + 1) * size > FULL_LINE_MAX && index * size < latest.length - 500) {
+          const excerpt = latest.slice(index * size - 128, (index + 1) * size + 512);
+          transcript = `${transcript}\nPerson (excerpt from latest message): ${excerpt}`.slice(-TRANSCRIPT_MAX_CHARS);
+        }
+      }
+    }
+    const shown = new Set(shownSkills(skills, transcript).shown);
+    const seen = seenInFull(skills, shown);
     const lookups: string[] = [];
     let answer = "";
     try {
@@ -765,7 +781,7 @@ export function createSkillReview(deps: SkillReviewDeps): SkillReview {
       if (counter && fingerprint && !lookups.length) {
         try {
           const result = JSON.parse(answer);
-          if (Array.isArray(result?.changes) && !result.changes.length) unchanged.set(counter, fingerprint);
+          if (Array.isArray(result?.changes) && !result.changes.length) unchanged.set(counter, { fingerprint, chunks });
         } catch {
           unchanged.delete(counter);
         }
