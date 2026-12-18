@@ -817,6 +817,8 @@ export function createSkillReview(deps: SkillReviewDeps): SkillReview {
     if (current) return current.done;
     const controller = new AbortController();
     const covered = coveredNow(botId, threadId);
+    const counter = counters.get(key(botId, threadId));
+    if (counter) delete counter.failedAt;
     const done = review(botId, threadId, controller, covered).catch((error: unknown) =>
       failed(botId, threadId, `the review stopped (${error instanceof Error ? error.message : "unknown"})`, covered));
     running.set(botId, { threadId, controller, done });
@@ -936,7 +938,7 @@ export function createSkillReview(deps: SkillReviewDeps): SkillReview {
       counter.at = now();
       counters.set(id, counter);
       save();
-      if (running.has(botId) || waiting.has(botId) || deps.busy(botId)) {
+      if (requests.get(counter)?.[0] !== request || running.has(botId) || waiting.has(botId) || deps.busy(botId)) {
         request.notify = onLater;
         if (!running.has(botId)) api.botSettled(botId);
         return { state: "queued", applied: [] };
