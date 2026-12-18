@@ -20,7 +20,7 @@ export async function summarize(lines: AsyncIterable<string> | Iterable<string>,
     let row: UsageRow;
     try { row = JSON.parse(line); } catch { skippedRows++; continue; }
     const status = row?.outcome?.status;
-    if (!row || ![row.botId, row.threadId, row.turnId, row.model].every(x => typeof x === "string" && x.length) ||
+    if (!row || ![row.botId, row.threadId, row.turnId, row.model].every(x => typeof x === "string" && x.trim().length > 0) ||
         !status || !["ok", "error", "interrupted", "ended"].includes(status)) {
       skippedRows++;
       continue;
