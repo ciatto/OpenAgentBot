@@ -287,7 +287,36 @@ describe("the scheduler", () => {
 
   it("collapses consecutive matching tool lines but retains failure and recovery", () => {
     const messages = [tool("a", "Read"), tool("a", "Read"), tool("a", "Read", { ok: false }), tool("a", "Read")];
-    expect(reviewTranscript(messages, BOT, false)).toContain("Read [×2]\\n  [tool] Read (failed)\\n  [tool] Read");
+    expect(reviewTranscript(messages, BOT, false)).toContain("Read [×2]\n  [tool] Read (failed)\n  [tool] Read");
+  });
+
+  it("still schedules routine turns with distinct IDs and no recovery", async () => {
+    const messages: ReviewMessage[] = [];
+    const { review, state, nextCall } = harness({ answer: () => '{"changes":[]}', transcript: () => ({ messages, room: false }) });
+    for (const id of ["t1", "t2", "t3"]) {
+      messages.push(say("user", "Check status"), tool(id, "Read"), tool(id, "List"), tool(id, "Stat"), say("bot", "Healthy", id));
+      const called = nextCall();
+      review.noteTurn(BOT.id, "thread-a", turnToolSteps(messages, id, BOT.id, false));
+      review.botSettled(BOT.id);
+      await called;
+      await review.idle();
+    }
+    expect(state.prompts).toHaveLength(3);
+  });
+
+  it("invalidates on distant and multiple edits and always honors explicit requests", async () => {
+    const messages = [say("user", ""), say("bot", "done", "same")];
+    const { review, state } = harness({ answer: () => '{"changes":[]}', transcript: () => ({ messages, room: false }) });
+    for (const [first, last] of [["a", "b"], ["a", "c"], ["d", "e"], ["d", "e"]]) {
+      messages[0] = say("user", "x".repeat(3100) + first + "y".repeat(40000) + last + "z".repeat(900));
+      review.noteTurn(BOT.id, "thread-a", 3);
+      await review.run(BOT.id, "thread-a");
+      expect(reviewTranscript(messages, BOT, false).length).toBeLessThanOrEqual(TRANSCRIPT_MAX_CHARS);
+    }
+    expect(state.prompts).toHaveLength(3);
+    for (let i = 0; i < 2; i++) await review.reviewNow(BOT.id, "thread-a", "Review the correction");
+    expect(state.prompts).toHaveLength(5);
+    expect(state.prompts[4]).toContain("Review the correction");
   });
 
   it("counts across turns and restarts, then reviews once the threshold is reached", async () => {
