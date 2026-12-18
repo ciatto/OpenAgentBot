@@ -1,7 +1,8 @@
+import { ChatProtocolError } from "./openai-chat-protocol.ts";
 import { Buffer } from "node:buffer";
 
 const limit = 16_384;
-const optional = new Set(["recent", "availability", "active-routines", "skills", "roster"]);
+const optional = new Set(["availability", "active-routines", "skills", "roster"]);
 type Layout = Array<[string, number, string]>;
 
 function required(text: string, layout?: Layout): string {
@@ -31,7 +32,7 @@ function measure(messages: Messages) {
   let system = 0, history = 0, current = 0, framing = 0, count = 0;
   for (const [index, message] of messages.entries()) {
     const body = message.content;
-    if (Array.isArray(body) && body.some(part => part.type !== "text")) throw new Error("muse/chat requires text input.");
+    if (Array.isArray(body) && body.some(part => part.type !== "text")) throw new MusePromptLimitError("muse/chat requires text input.");
     const text = typeof body === "string" ? body : body?.map(part => part.text ?? "").join("\n") ?? "";
     if (!text.trim()) continue;
     const size = Buffer.byteLength(text);
@@ -45,9 +46,11 @@ function measure(messages: Messages) {
   return { system, history, current, framing, total, limit };
 }
 
+export class MusePromptLimitError extends ChatProtocolError {}
+
 export function museBudget(model: string, messages: Messages) {
   if (model !== "muse/chat") return;
   const bytes = measure(messages);
-  if (bytes.total > limit) throw new Error("muse/chat exceeds its UTF-8 byte limit. Start a shorter conversation or reduce optional context. " + JSON.stringify(bytes));
+  if (bytes.total > limit) throw new MusePromptLimitError("muse/chat exceeds its UTF-8 byte limit. Start a shorter conversation while preserving the conversation context. " + JSON.stringify(bytes));
   return bytes;
 }
