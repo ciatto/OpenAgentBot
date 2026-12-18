@@ -252,11 +252,11 @@ describe("fitting a list into its share", () => {
   });
 });
 
-it("prioritizes existing team controls only on native mounts, including after a profile switch", () => {
-  const profile = toolListShareProfile(6_000);
+it.each([4_000, 5_000, 6_000])("prioritizes existing team controls only on native mounts after a profile switch at %i bytes", (share) => {
+  const profile = toolListShareProfile(share);
   const ordinary = toolsForShareProfile(agents, profile);
   const native = toolsForShareProfile(structuredClone(agents), profile, undefined, true);
-  expect(definitionListBytes(native)).toBeLessThanOrEqual(6_000);
+  expect(definitionListBytes(native)).toBeLessThanOrEqual(share);
   for (const name of ["coordinate_bots", "assignment_status", "list_bots", "list_room_targets", "post_to_thread", "tool_result_read"]) {
     expect(names(native)).toContain(name);
   }
