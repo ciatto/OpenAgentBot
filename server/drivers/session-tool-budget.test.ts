@@ -318,6 +318,28 @@ describe("the session's tool budget over every server", () => {
     for (const tool of listed) expect(`mcp_geston_${tool.name}`).toMatch(/^[a-zA-Z0-9_-]{1,64}$/);
   });
 
+  it("budgets the listed directory after a model switch and a fresh plan, without merging names or identities", () => {
+    const recordsDir = mkdtempSync(join(tmpdir(), "stb-"));
+    const remote = relay("ciatto", SPAWNED_PROXIES.mcpRemote);
+    const tools = [{ name: "ops.read" }, { name: "ops_read" }];
+    recordToolList(toolListRecordPath(recordsDir, "b1", remote.name), tools);
+    const mounts = [agents, remote];
+    expect(acpSessionMcpServers(mounts, "stdio", {}, antigravityCliTakesHttpMcp, antigravityCliToolBudget)).toBe(mounts);
+    const directory = new ToolDirectory(tools);
+    for (const name of ["ops.read", "ops_read"]) {
+      expect(directory.call({ name, arguments: {} })).toMatchObject({ name });
+    }
+    for (const input of [mounts, structuredClone(mounts)]) {
+      const { planned } = plan(input, recordsDir);
+      const listed = directory.listed({ server: remote.name });
+      expect(toolsForSessionShare(listed, envOf(planned[1]!)).map((tool) => (tool as ListedTool).name))
+        .toEqual(["search_tools", "describe_tool", "call_tool"]);
+      expect(shown([planned[0]!]).agents!.map((tool) => tool.name)).toContain("coordinate_bots");
+    }
+    const other = { ...remote, env: pairs({ OMB_BOT_ID: "b2" }) };
+    expect(envOf(plan([other], recordsDir).planned[0]!).OMB_REMOTE_MCP_DIRECTORY).toBeUndefined();
+  });
+
   it("reaches the relays by stdio and own servers by URL or stdio alike, OMB_OWN_MCP_HTTP=0 included", () => {
     const init = { agentInfo: { name: "Antigravity ACP Server" } };
     for (const transport of ["advertised", "stdio"] as const) {
