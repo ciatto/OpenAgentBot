@@ -8,7 +8,7 @@ import { allowsTool, parseToolScope, type ToolScope } from "../shared/tool-scope
 import { bridgedCallTarget } from "./drivers/agents-bridge.ts";
 import { resolveCliSpawn } from "./env-path.ts";
 import { APP_ONLY_REFUSAL, AppObserver, GATE_APPS_ENV, modelVisible, parseAppMount, withUiExtension } from "./mcp-app-observer.ts";
-import { CALL_TOOL, DESCRIBE_TOOL, SEARCH_TOOL, ToolDirectory, directoryCallTarget, isDirectoryTool, searchesCatalog, type CatalogTool, type DirectoryResult } from "./mcp-directory.ts";
+import { CALL_TOOL, DESCRIBE_TOOL, SEARCH_TOOL, ToolDirectory, directoryCallTarget, isDirectoryTool, refusedToolNames, searchesCatalog, type CatalogTool, type DirectoryResult } from "./mcp-directory.ts";
 import { QUERY_TOOL, QUERY_TOOL_NAME, ResultStore, answerQuery, describeShape, exampleQuery } from "./mcp-shape.ts";
 import { fitToolList } from "./mcp-tool-schema.ts";
 import { type HeldResult, normalizeResultBudget, trimResultText, trimStructured } from "./mcp-trim.ts";
@@ -477,7 +477,7 @@ readStdioLines(child.stdout, (line) => {
     const tools = result.tools.filter((tool: unknown): tool is CatalogTool => isRecord(tool) && typeof tool.name === "string" && tool.name.trim().length > 0);
     if (RECORD) recordToolList(RECORD, tools);
     catalog = new ToolDirectory(tools);
-    searching ||= SEARCH === "always" || searchesCatalog(tools);
+    searching ||= SEARCH === "always" || searchesCatalog(tools) || refusedToolNames(NAME, tools).length > 0;
     result.tools = searching ? catalog.listed({ server: NAME }) : [...catalog.tools];
   }
   if (SCHEMA_PROFILE && request?.kind === "list" && message.error === undefined && isRecord(result) && Array.isArray(result.tools)) {
