@@ -3,6 +3,7 @@
 // step counter and its reset on a skill change, the review after a delivered
 // reply, the bounded replay with a digest of older turns, and the review
 // prompt below.
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 
@@ -160,7 +161,16 @@ export function reviewTranscript(messages: readonly ReviewMessage[], bot: { id: 
       else digest.push(`${entry.speaker}: ${oneLine(entry.text, 200)}`);
     }
     flushTools();
-    const full = recent.map(fullLine);
+    const full: string[] = [];
+    for (let i = 0; i < recent.length; i++) {
+      const entry = recent[i]!;
+      let count = 1;
+      if (entry.role === "tool") {
+        while (recent[i + count]?.role === "tool" && recent[i + count]!.text === entry.text) count++;
+      }
+      full.push(fullLine(entry) + (count > 1 ? ` [×${count}]` : ""));
+      i += count - 1;
+    }
     const fits = (lines: string[]) => lines.join("\n").length <= TRANSCRIPT_MAX_CHARS;
     while (digest.length && !fits([...digest, ...full])) digest.shift();
     if (fits([...digest, ...full]) || tail <= 1) {
@@ -527,6 +537,7 @@ export function createSkillReview(deps: SkillReviewDeps): SkillReview {
   const now = () => deps.now?.() ?? Date.now();
   const log = (line: string) => deps.log?.(`skill review: ${line}`);
   const counters = new Map<string, Counter>();
+  const unchanged = new WeakMap<Counter, string>();
   const running = new Map<string, { threadId: string; controller: AbortController; done: Promise<ReviewReport> }>();
   const waiting = new Map<string, PendingApply>();
   const settling = new Map<string, ReturnType<typeof setTimeout>>();
@@ -702,6 +713,19 @@ export function createSkillReview(deps: SkillReviewDeps): SkillReview {
     const shown = new Set(shownSkills(skills, transcript).shown);
     const seen = seenInFull(skills, shown);
     const kept = keptSkills(skills, conversation.messages, botId);
+    const counter = counters.get(key(botId, threadId));
+    const fingerprint = counter && !counter.signal && covered.steps > 0
+      ? createHash("sha256").update(JSON.stringify([
+          bot.name, conversation.room, conversation.messages.at(-1)?.turnId, transcript,
+          skills.map(({ name, description, enabled, editable, sha256 }) => [name, description, enabled, editable, sha256]),
+          [...kept],
+        ])).digest("hex")
+      : undefined;
+    if (counter && fingerprint && unchanged.get(counter) === fingerprint) {
+      settleCounter(botId, threadId, covered);
+      return { state: "nothing", applied: [], note: "Already reviewed unchanged evidence." };
+    }
+    if (counter) unchanged.delete(counter);
     const lookups: string[] = [];
     let answer = "";
     try {
@@ -732,6 +756,14 @@ export function createSkillReview(deps: SkillReviewDeps): SkillReview {
     const { changes, note } = parseSkillReview(answer, skills, shown, kept, seen);
     const pending: PendingApply = { threadId, changes, covered, note };
     if (!changes.length) {
+      if (counter && fingerprint && !lookups.length) {
+        try {
+          const result = JSON.parse(answer);
+          if (Array.isArray(result?.changes) && !result.changes.length) unchanged.set(counter, fingerprint);
+        } catch {
+          unchanged.delete(counter);
+        }
+      }
       settleCounter(botId, threadId, covered);
       log(`${botId}: ${note || "Nothing to save."}`);
       return { state: "nothing", applied: [], ...(note ? { note } : {}) };
