@@ -15,16 +15,19 @@ function required(text: string, layout?: Layout): string {
   return offset === text.length ? kept : text;
 }
 
-export function museContext(model: string, stable: string, volatile: string, stableLayout?: Layout, volatileLayout?: Layout) {
+export function museContext(model: string, stable: string, volatile: string, stableLayout?: Layout, volatileLayout?: Layout, preview?: Messages) {
   if (model !== "muse/chat") return { stable, volatile };
+  const original = preview ?? [{ role: "system", content: stable }, { role: "user", content: volatile }];
+  if (measure(original).total <= limit) return { stable, volatile };
   const reduced = { stable: required(stable, stableLayout), volatile: required(volatile, volatileLayout) };
   const omitted = Buffer.byteLength(stable) + Buffer.byteLength(volatile) - Buffer.byteLength(reduced.stable) - Buffer.byteLength(reduced.volatile);
   if (omitted) console.info("muse/chat optional context omitted (bytes)", omitted);
   return reduced;
 }
 
-export function museBudget(model: string, messages: readonly { role: string; content: string | null | readonly { type: string; text?: string }[] }[]) {
-  if (model !== "muse/chat") return;
+type Messages = readonly { role: string; content: string | null | readonly { type: string; text?: string }[] }[];
+
+function measure(messages: Messages) {
   let system = 0, history = 0, current = 0, framing = 0, count = 0;
   for (const [index, message] of messages.entries()) {
     const body = message.content;
@@ -39,7 +42,12 @@ export function museBudget(model: string, messages: readonly { role: string; con
   }
   if (count === 1) framing = 0;
   const total = system + history + current + framing;
-  const bytes = { system, history, current, framing, total, limit };
-  if (total > limit) throw new Error("muse/chat exceeds its UTF-8 byte limit. Start a shorter conversation or reduce optional context. " + JSON.stringify(bytes));
+  return { system, history, current, framing, total, limit };
+}
+
+export function museBudget(model: string, messages: Messages) {
+  if (model !== "muse/chat") return;
+  const bytes = measure(messages);
+  if (bytes.total > limit) throw new Error("muse/chat exceeds its UTF-8 byte limit. Start a shorter conversation or reduce optional context. " + JSON.stringify(bytes));
   return bytes;
 }
