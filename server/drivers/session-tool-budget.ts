@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { OWN_APPS_SERVER } from "../../shared/own-apps.ts";
 import { DATA_DIR } from "../config.ts";
-import { ToolDirectory, type CatalogTool } from "../mcp-directory.ts";
+import { ToolDirectory, refusedToolNames, type CatalogTool } from "../mcp-directory.ts";
 import { TOOL_KEEP_HEADROOM, toolListFloorBytes, type ListedTool } from "../tool-list-budget.ts";
 import { readRecordedToolList, TOOL_LIST_RECORD_ENV, TOOL_LIST_SHARE_ENV } from "../tool-list-share.ts";
 import { ownServerToolList, sessionToolShares, withOwnShare, withSessionToolShares } from "./own-mcp-session-budget.ts";
@@ -29,8 +29,6 @@ export const UNKNOWN_LIST_RESERVE = 8_000;
 export const CORE_SERVERS: ReadonlySet<string> = new Set(["agents", "computer", "browser", "composio", OWN_APPS_SERVER]);
 
 const RELAY = /(?:^|[\\/])(?:connector-proxy|mcp-gate|mcp-remote-proxy|local-computer-proxy|container-mcp|vps-container-mcp)\.[jt]s$/;
-/** The tool names the native CLI accepts, as `mcp_<server>_<tool>`. */
-const CLI_TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 
 /** The relays that can serve their tools through a search, and the names a search takes. */
 const GATE = /(?:^|[\\/])mcp-gate\.[jt]s$/;
@@ -54,9 +52,7 @@ export function toolListRecordPath(recordsDir: string, botId: string, server: st
 }
 
 /** The tools of `tools` the native CLI refuses for their name under server `server`. */
-export function cliRefusedToolNames(server: string, tools: readonly ListedTool[]): string[] {
-  return tools.filter((tool) => !CLI_TOOL_NAME.test(`mcp_${server}_${tool.name}`)).map((tool) => tool.name);
-}
+export const cliRefusedToolNames = refusedToolNames;
 
 /** One of OpenMausBot's own servers behind a tool-selection gate: its list, which the gate narrows. */
 function gatedOwnList(server: AcpMcpServer & { env: Env }): readonly ListedTool[] | null {
@@ -97,6 +93,13 @@ export function withSessionToolBudget(servers: AcpMcpServer[], budget: number, o
     const reserve = Math.max(UNKNOWN_LIST_RESERVE, Math.floor((budget + TOOL_KEEP_HEADROOM - known) / unknown.length));
     for (const entry of unknown) if (entry.kind === "relay") entry.tools = reserve;
   }
+  // A relay whose recorded tools the engine refuses for their name (a dot, like `geston.capability_get`) is
+  // served through a tool search from the start: only its search, describe and call tools are listed, and the
+  // original names stay reachable as call_tool arguments instead of being refused whole.
+  for (const entry of planned) {
+    if (entry.kind === "relay" && !entry.gatedOwn && typeof entry.tools !== "number"
+      && cliRefusedToolNames(entry.server.name, entry.tools).length > 0 && canSearch(entry.server)) entry.searched = true;
+  }
   if (!planned.some((entry) => entry.kind !== "other")) return servers;
   const others = planned.filter((entry) => entry.kind === "other");
   const sized = planned.filter((entry) => entry.kind !== "other");
@@ -126,7 +129,9 @@ export function withSessionToolBudget(servers: AcpMcpServer[], budget: number, o
   }
   if (others.length) log(`[mcp] ${others.map((entry) => entry.server.name).join(", ")}: not relayed by OpenMausBot, so not fitted to the session's tool budget (${UNKNOWN_LIST_RESERVE} bytes set aside each)`);
   for (const entry of sized) {
-    const refused = typeof entry.tools === "number" ? [] : cliRefusedToolNames(entry.server.name, entry.tools);
+    // A searched relay lists only its three directory tools, so nothing of it is refused; name the rest.
+    const refused = typeof entry.tools === "number" || (entry.kind === "relay" && entry.searched)
+      ? [] : cliRefusedToolNames(entry.server.name, entry.tools);
     if (refused.length) log(`[mcp] ${entry.server.name}: the engine refuses ${refused.length} tool(s) whose name as mcp_${entry.server.name}_<tool> is over 64 characters or not [a-zA-Z0-9_-]: ${refused.join(", ")}`);
   }
   const shareOf = new Map(sized.map((entry, index) => [entry.server, shares[index]!]));
