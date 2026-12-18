@@ -129,6 +129,8 @@ export interface SendTurnInput {
   /** Drivers namespace process-level resources (broker socket, CLI session) by botId too: threadIds may coincide across bots. */
   botId?: string;
   text: string;
+  /** Identifies a turn dispatched for an automation run. */
+  automationRun?: true;
   /** The recall block the harness put in front of `text`, for this turn. A transcript engine replays it as sent, so each
    * later request starts with this one and the provider's prompt cache keeps matching. */
   recalled?: string;

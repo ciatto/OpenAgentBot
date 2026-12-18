@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ProviderInstance, RuntimeEvent, SendTurnInput } from "../contracts.ts";
+import { buildSystemPrompt } from "../system-prompt.ts";
 import { removeTempDir } from "../testing/cleanup.ts";
 import { recordEvents } from "../testing/events.ts";
 import { CUT_OFF_NOTE, replyRoom, textTokens } from "./chat-context-room.ts";
@@ -71,14 +72,14 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function llamaServer(reply: Reply, window = WINDOW) {
+async function llamaServer(reply: Reply, window = WINDOW, model = "fixture-model") {
   const directory = mkdtempSync(join(tmpdir(), "omb-local-context-"));
   const requests: Array<{ body: ChatRequest; tokens: number; refused: boolean }> = [];
   let inFlight = 0, mostAtOnce = 0;
   const server = createServer(async (request, response) => {
     if (request.url === "/v1/models") {
       response.setHeader("content-type", "application/json");
-      response.end(JSON.stringify({ data: [{ id: "fixture-model", context_length: window }] }));
+      response.end(JSON.stringify({ data: [{ id: model, context_length: window }] }));
       return;
     }
     if (request.method !== "POST") { response.writeHead(404); response.end(); return; }
@@ -113,7 +114,7 @@ async function llamaServer(reply: Reply, window = WINDOW) {
   const connect = async () => {
     const instance = await OpenAICompatDriver.create({
       instanceId: randomUUID(), displayName: "Local fixture", enabled: true,
-      config: OpenAICompatDriver.decodeConfig({ url: `http://127.0.0.1:${address.port}/v1`, apiKeyEnv: "FIXTURE_KEY", model: "fixture-model" }),
+      config: OpenAICompatDriver.decodeConfig({ url: `http://127.0.0.1:${address.port}/v1`, apiKeyEnv: "FIXTURE_KEY", model }),
       environment: { FIXTURE_KEY: "fixture-key" },
     });
     await instance.refreshModels?.();
@@ -130,13 +131,117 @@ async function llamaServer(reply: Reply, window = WINDOW) {
     effects: () => existsSync(effectsFile) ? readFileSync(effectsFile, "utf8").trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>) : [],
     run: async (input: Partial<SendTurnInput> = {}) => {
       const threadId = input.threadId ?? randomUUID();
-      await instance.adapter.sendTurn({ threadId, text: "Close the month.", model: "fixture-model", integrations, approvalMode: "full", ...input });
+      await instance.adapter.sendTurn({ threadId, text: "Close the month.", model, integrations, approvalMode: "full", ...input });
       return recorder.until((event) => event.type === "turn.completed" && event.threadId === threadId);
     },
     retries: () => recorder.events.filter((event): event is RuntimeEvent & { type: "turn.retrying" } => event.type === "turn.retrying"),
     errors: () => recorder.events.flatMap((event) => event.type === "runtime.error" ? [event.message] : []),
   };
 }
+
+describe("GPT OSS and Qwen automation context", () => {
+  it.each(["openai/gpt-oss-20b", "qwen/qwen3-32b"])("keeps instructions, opt-outs and receipts for %s", async (model) => {
+    const f = await llamaServer((body, response) => {
+      sse(response, toolResults(body) ? say("Done.") : [call("receipt_call", "mcp_call_tool", {
+        name: "fx_write", arguments: { file: "receipt-42" },
+      })]);
+    }, WINDOW, model);
+    const system = "Check consent before taking any action.";
+    const text = "Reconcile this run using the existing receipts.";
+    const transcript = [{ role: "user" as const, text: "Opt-out: account A. Existing receipt: receipt-41." }];
+    expect(await f.run({ automationRun: true, system, text, transcript })).toMatchObject({ ok: true });
+    expect(JSON.stringify(f.requests[0]!.body.tools)).toContain("mcp_search_tools");
+    expect(JSON.stringify(f.requests[0]!.body.tools)).not.toContain("fx_write");
+    expect(f.requests[1]!.body.messages).toEqual(expect.arrayContaining([
+      { role: "system", content: system },
+      { role: "user", content: transcript[0]!.text },
+      { role: "user", content: text },
+      expect.objectContaining({ role: "tool", tool_call_id: "receipt_call", content: expect.stringContaining("Saved receipt-42") }),
+    ]));
+    expect(f.effects()).toEqual([{ name: "write", file: "receipt-42" }]);
+  });
+
+  it("reports a refusal after a tool call without issuing a smaller request", async () => {
+    const f = await llamaServer((_body, response) => sse(response, [call("receipt_call", "mcp_call_tool", {
+      name: "fx_read", arguments: { part: 1 },
+    })]), 2_048, "qwen3");
+    expect(await f.run({ automationRun: true, system: "Preserve opt-outs." })).toMatchObject({ ok: false });
+    expect(f.requests.map(({ refused }) => refused)).toEqual([false, true]);
+    expect(f.requests[1]!.body.messages.find(({ tool_call_id }) => tool_call_id === "receipt_call")?.content).toEqual(expect.stringContaining("INV-1-1109"));
+    expect(f.effects()).toEqual([{ name: "read", part: 1 }]);
+    expect(f.retries()).toEqual([]);
+    expect(f.errors()).toEqual([expect.stringContaining("Check their receipts")]);
+  });
+
+  it("rejects a tool call in a completion truncated at the token limit", async () => {
+    const f = await llamaServer((_body, response) => sse(response, [chunk({ tool_calls: [{
+      index: 0, id: "cut_call", type: "function", function: { name: "mcp_call_tool", arguments: '{"name":"fx_write","arguments":{"file":"partial"}}' },
+    }] }, "length")]), WINDOW, "gpt-oss-20b");
+    expect(await f.run({ automationRun: true })).toMatchObject({ ok: false });
+    expect(f.requests).toHaveLength(1);
+    expect(f.effects()).toEqual([]);
+  });
+
+  it("lists tools normally in a direct conversation using the same model", async () => {
+    const f = await llamaServer((_body, response) => sse(response, say("Done.")), WINDOW, "qwen3");
+    expect(await f.run()).toMatchObject({ ok: true });
+    expect(JSON.stringify(f.requests[0]!.body.tools)).toContain("fx_read");
+  });
+});
+
+
+describe("Muse keeps commercial history within the UTF-8 limit", () => {
+  it.each(["direct", "room"] as const)("keeps recent data in its original role in a %s turn", async (surface) => {
+    const f = await llamaServer((_body, response) => sse(response, say("Done.")), WINDOW, "muse/chat");
+    const recent = "Opt-out: conta A. Recibo: ação-41.";
+    const prompt = buildSystemPrompt("", "", [
+      { id: "assignment", label: "Task", text: "Check consent and reconcile receipts." },
+      { id: "recent", label: "Recent", text: recent },
+      { id: "availability", label: "Availability", text: "é".repeat(9_000) },
+    ]);
+    expect(await f.run({
+      systemStable: prompt.stable,
+      systemStableLayout: prompt.stableLayout,
+      systemVolatile: prompt.volatile,
+      systemVolatileLayout: prompt.volatileLayout,
+      transcript: surface === "room" ? [{ role: "assistant", text: "Earlier room message." }] : undefined,
+    })).toMatchObject({ ok: true });
+    expect(f.requests).toHaveLength(1);
+    expect(lastUser(f.requests[0]!.body)).toContain(recent);
+    expect(f.requests[0]!.body.messages.filter(({ role }) => role === "system").every(({ content }) =>
+      typeof content === "string" && !content.includes(recent))).toBe(true);
+  });
+
+  it.each(["direct", "room"] as const)("blocks an oversized %s turn before any provider request or effect", async (surface) => {
+    const f = await llamaServer((_body, response) => sse(response, [call("send", "fx_write", { file: "duplicate" })]), WINDOW, "muse/chat");
+    const prompt = buildSystemPrompt("", "", [{
+      id: "recent", label: "Recent", text: "Opt-out: conta A. Recibo: ação-41. " + "é".repeat(8_192),
+    }]);
+    expect(await f.run({
+      systemStable: prompt.stable,
+      systemStableLayout: prompt.stableLayout,
+      systemVolatile: prompt.volatile,
+      systemVolatileLayout: prompt.volatileLayout,
+      transcript: surface === "room" ? [{ role: "assistant", text: "Earlier room message." }] : undefined,
+    })).toMatchObject({ ok: false });
+    expect(f.requests).toEqual([]);
+    expect(f.effects()).toEqual([]);
+    expect(f.retries()).toEqual([]);
+    expect(f.errors()).toEqual([expect.stringContaining("UTF-8 byte limit")]);
+  });
+
+  it("stops after one tool effect when its result fills the context", async () => {
+    const f = await llamaServer((_body, response) => sse(response, [call("receipt", "fx_read", { part: 1, rows: 250 })]), WINDOW, "muse/chat");
+    expect(await f.run({ system: "é".repeat(7_800) })).toMatchObject({ ok: false });
+    expect(f.requests).toHaveLength(1);
+    expect(f.effects()).toEqual([{ name: "read", part: 1, rows: 250 }]);
+    expect(f.recorder.events).toContainEqual(expect.objectContaining({
+      type: "item.completed", itemType: "tool", itemId: "receipt", ok: true,
+    }));
+    expect(f.retries()).toEqual([]);
+    expect(f.errors()).toEqual([expect.stringContaining("Check their receipts")]);
+  });
+});
 
 describe("the room a local model's prompt leaves for its reply", () => {
   it("keeps a sensible share of the window for the reply", () => {
