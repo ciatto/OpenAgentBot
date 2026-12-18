@@ -564,6 +564,21 @@ describe("remote MCP tool directory", () => {
     await fake?.close(); fake = undefined;
   });
 
+  it("answers a small catalog whose tool names the engine refuses with the three directory tools", async () => {
+    const dotted = ["capability_get", "capability_search", "invoke"].map((suffix) => ({
+      name: `geston.${suffix}`, description: `Geston ${suffix}.`, inputSchema: { type: "object", properties: { query: { type: "string" } } },
+    }));
+    fake = await startFakeHttpMcp({ tools: dotted });
+    start(mcpStdioServer(spec(fake.url), { directory: { name: "geston" } })!);
+    await initialize();
+    const listed = (await request("tools/list")).result.tools;
+    expect(listed.map((tool: { name: string }) => tool.name)).toEqual([SEARCH_TOOL, DESCRIBE_TOOL, CALL_TOOL]);
+    const found = json(await call(SEARCH_TOOL, { query: "capability search" })).matches;
+    expect(found.map((match: { name: string }) => match.name)).toContain("geston.capability_search");
+    await call(CALL_TOOL, { name: "geston.capability_search", arguments: { query: "publish" } });
+    expect(fake.calls).toEqual([{ name: "geston.capability_search", arguments: { query: "publish" } }]);
+  });
+
   it("answers a big catalog with three tools that search, describe and run it", async () => {
     fake = await startFakeHttpMcp({
       tools: catalog, instructions: `Manage a Whop business.\n${"More detail. ".repeat(400)}`,
