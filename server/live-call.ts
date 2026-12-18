@@ -1,3 +1,4 @@
+import { portugueseHangUp } from "../shared/pt-hang-up.ts";
 // The provider key never leaves the harness: the renderer only ever holds the SDP answer and its media connection.
 import { CLOUD_HOME_PLACE } from "./system-prompt.ts";
 import type { LiveHistoryLimits, LiveProvider } from "../shared/wire.ts";
@@ -227,7 +228,7 @@ const ZH_HANG_UP = /^(?:[请請]|麻[烦煩]|你|您|可以|[帮幫]我|就)*(?:
 
 /** True only when the person's own words on a Live call are a clear request to hang up. */
 export function spokenHangUp(text: string): boolean {
-  return HANG_UP.test(text.trim().replace(/[\u2018\u2019]/g, "'").replace(HANG_UP_LEAD, ""))
+  return portugueseHangUp(text) || HANG_UP.test(text.trim().replace(/[\u2018\u2019]/g, "'").replace(HANG_UP_LEAD, ""))
     || ZH_HANG_UP.test(text.trim().replace(ZH_HANG_UP_LEAD, ""));
 }
 

@@ -1,3 +1,4 @@
+import { portugueseHangUp } from "../../shared/pt-hang-up";
 // Half-duplex: the dictation helper is Apple's SFSpeechRecognizer on raw AVAudioEngine input with no echo cancellation,
 // so a mic open during playback transcribes the bot's own voice back. The buffer-backed recognizer does not finalize on
 // silence; the helper ends the stream.
@@ -647,6 +648,10 @@ function Call({ bot }: { bot: Bot }) {
       if (line.partial !== false) return;
       const said = line.text.trim();
       if (!said) return listen();
+      if (portugueseHangUp(said)) {
+        endCall(bot.id);
+        return;
+      }
 
       const open = askedApproval.current;
       if (open) {

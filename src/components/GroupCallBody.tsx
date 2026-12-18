@@ -1,3 +1,4 @@
+import { portugueseHangUp } from "../../shared/pt-hang-up";
 import { groupDisplayName } from "@/lib/group-name";
 // Half-duplex like CallView: the native recognizer has no echo cancellation. Replies are queued so a fast second member
 // never cuts off the first.
@@ -206,6 +207,10 @@ export default function GroupCall({ group, members }: { group: Group; members: B
       if (line.partial !== false) return;
       const said = line.text.trim();
       if (!said) return listen();
+      if (portugueseHangUp(said)) {
+        endCall(group.id);
+        return;
+      }
 
       const openApproval = askedApproval.current;
       if (openApproval) {
