@@ -7,7 +7,7 @@
 // ANTIGRAVITY_CLI_TOOL_BUDGET and each fits its list into its share, least loss first: the schema compacted, then its
 // annotations, shorter parameter descriptions, shorter tool descriptions, and last nested fields. No name or required
 // field changes, and every call is still checked against the tool's own full schema. A list still over its share at its
-// shortest leaves out its own largest tools, never a PROTECTED_TOOLS one, until it fits: left to the CLI, the cut is
+// shortest drops the largest tools within each priority tier first: left to the CLI, the cut is
 // session-wide and takes the protected tools first, since they are the ones kept whole while every other tool shrinks.
 import { compactAdvertisedSchema } from "./advertised-schema.ts";
 import { itemsOf, schemaBytes } from "./tool-schema-profile.ts";
@@ -23,7 +23,7 @@ export const ANTIGRAVITY_CLI_TOOL_BUDGET = 55_000;
  * server prefixes. Sessions that only just pass the budget keep every tool, as the CLI does. */
 export const TOOL_KEEP_HEADROOM = 2_000;
 
-const TEAM_CONTROLS = new Set(["assignment_status", "list_bots", "list_room_targets", "post_to_thread", "tool_result_read"]);
+const TEAM_CONTROLS = new Set(["coordinate_bots", "assignment_status", "list_bots", "list_room_targets", "post_to_thread", "tool_result_read"]);
 
 /** The value of OMB_TOOL_SCHEMA_PROFILE that gives a server its share of a session's budget, in bytes. */
 const SHARE_PREFIX = "listShare:";
@@ -236,8 +236,9 @@ export function toolListFloorBytes(tools: readonly ListedTool[]): number {
 export interface FittedToolList<T> { tools: T[]; bytes: number; from: number; level: DescriptionLevel; fits: boolean; left: string[] }
 
 /** `tools` as this engine is shown them within `share` bytes. A list that cannot fit takes every tool to its shortest,
- * with PROTECTED_TOOLS shrunk further, then leaves out its largest other tools until it fits. Protected tools stay even
- * when they alone are over the share. */
+ * with PROTECTED_TOOLS shrunk further, then leaves out its largest other tools until it fits. On native team lists, coordination
+ * takes precedence over other protected tools. The highest priority stays even
+ * when it alone is over the share. */
 export function fitToolListToShare<T extends ListedTool>(tools: readonly T[], share: number, nativeAgents = false): FittedToolList<T> {
   const compacted = withCompactSchemas(tools);
   const from = definitionListBytes(compacted);
@@ -248,8 +249,9 @@ export function fitToolListToShare<T extends ListedTool>(tools: readonly T[], sh
     const nested = withDescriptionLevel(compacted, { ...level, topLevelOnly: false });
     fitted = fitted.map((tool, index) => (PROTECTED_TOOLS.includes(tool.name) ? smallest(nested[index]!) : tool));
     let bytes = definitionListBytes(fitted);
-    const largestFirst = fitted.filter((tool) => !PROTECTED_TOOLS.includes(tool.name)).sort((a, b) => definitionBytes(b) - definitionBytes(a));
-    if (nativeAgents) largestFirst.sort((a, b) => Number(TEAM_CONTROLS.has(a.name)) - Number(TEAM_CONTROLS.has(b.name)));
+    const rank = (tool: T) => nativeAgents && TEAM_CONTROLS.has(tool.name) ? 2 : PROTECTED_TOOLS.includes(tool.name) ? 1 : 0;
+    const largestFirst = fitted.filter((tool) => rank(tool) < (nativeAgents ? 2 : 1))
+      .sort((a, b) => rank(a) - rank(b) || definitionBytes(b) - definitionBytes(a));
     for (const tool of largestFirst) {
       if (bytes <= share) break;
       bytes -= definitionBytes(tool);
