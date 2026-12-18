@@ -58,6 +58,21 @@ afterEach(() => {
 });
 
 describe("a Take turns call as a bar over the composer", () => {
+  it("stops dictation once for a final Portuguese hang-up, never for a partial transcript", () => {
+    show(ada([]));
+    const text = "Pode desligar, tá? A conversa, a chamada";
+    const deliver = (partial: boolean) => flushSync(() => transcripts.forEach((cb) => cb({ text, partial })));
+    deliver(true);
+    expect(currentCall()).toBe("ada");
+    speechStop.mockClear();
+    deliver(false);
+    expect(currentCall()).toBeNull();
+    expect(speechStop).toHaveBeenCalled();
+    const count = speechStop.mock.calls.length;
+    deliver(false);
+    expect(speechStop).toHaveBeenCalledTimes(count);
+  });
+
   it("shows who, that it listens, and the words heard, with Mute and Hang up, and no full-screen cover", () => {
     show(ada([said("m1", "Hi")]));
     expect(bar()?.dataset.turnsCallBar).toBe("listening");
