@@ -35,6 +35,8 @@ const GATE = /(?:^|[\\/])mcp-gate\.[jt]s$/;
 const REMOTE = /(?:^|[\\/])mcp-remote-proxy\.[jt]s$/;
 const SEARCH_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
 const REMOTE_DIRECTORY_ENV = "OMB_REMOTE_MCP_DIRECTORY";
+const NATIVE_CONTROL_RESERVE = 6_000;
+const RELAY_MIN_SHARE = 2_000;
 
 type Env = Array<{ name: string; value: string }>;
 type Stdio = Extract<AcpMcpServer, { command: string }>;
@@ -103,7 +105,7 @@ export function withSessionToolBudget(servers: AcpMcpServer[], budget: number, o
   if (!planned.some((entry) => entry.kind !== "other")) return servers;
   const others = planned.filter((entry) => entry.kind === "other");
   const sized = planned.filter((entry) => entry.kind !== "other");
-  const lists = [...sized.map((entry) => entry.tools), ...others.map(() => UNKNOWN_LIST_RESERVE)];
+  const lists = [...sized.map(listOf), ...others.map(() => UNKNOWN_LIST_RESERVE)];
   // Connected apps keep their own search and run tools, so their actions stay reachable when some of their tools go. One of
   // OpenMausBot's own servers behind a tool-selection gate is relayed, but keeps its place as its own. A relay already
   // served through a search lists only its three search tools, which it keeps.
@@ -113,7 +115,7 @@ export function withSessionToolBudget(servers: AcpMcpServer[], budget: number, o
   // Past the point where tools would be left out, the person's own servers are served through a tool search first, largest
   // first, so their tools stay reachable; only what still does not fit leaves tools out.
   if (over({ bytes, fits })) {
-    const searchable = sized.filter((entry): entry is Extract<Planned, { kind: "relay" }> => entry.kind === "relay" && !entry.gatedOwn && canSearch(entry.server))
+    const searchable = sized.filter((entry): entry is Extract<Planned, { kind: "relay" }> => entry.kind === "relay" && !entry.gatedOwn && !entry.searched && canSearch(entry.server))
       .sort((a, b) => listBytes(b.tools) - listBytes(a.tools));
     const moved: string[] = [];
     for (const entry of searchable) {
@@ -133,6 +135,16 @@ export function withSessionToolBudget(servers: AcpMcpServer[], budget: number, o
     const refused = typeof entry.tools === "number" || (entry.kind === "relay" && entry.searched)
       ? [] : cliRefusedToolNames(entry.server.name, entry.tools);
     if (refused.length) log(`[mcp] ${entry.server.name}: the engine refuses ${refused.length} tool(s) whose name as mcp_${entry.server.name}_<tool> is over 64 characters or not [a-zA-Z0-9_-]: ${refused.join(", ")}`);
+  }
+  const native = sized.findIndex((entry) => entry.kind === "own" && entry.server.name === "agents");
+  if (native >= 0 && !fits) {
+    const donors = yields();
+    for (let i = 0; i < sized.length && shares[native]! < NATIVE_CONTROL_RESERVE; i++) {
+      if (!donors[i]) continue;
+      const transfer = Math.min(NATIVE_CONTROL_RESERVE - shares[native]!, Math.max(0, shares[i]! - RELAY_MIN_SHARE));
+      shares[i] = shares[i]! - transfer;
+      shares[native] = shares[native]! + transfer;
+    }
   }
   const shareOf = new Map(sized.map((entry, index) => [entry.server, shares[index]!]));
   return planned.map((entry) => {

@@ -251,3 +251,15 @@ describe("fitting a list into its share", () => {
     });
   });
 });
+
+it.each([4_000, 5_000, 6_000])("prioritizes existing team controls only on native mounts after a profile switch at %i bytes", (share) => {
+  const profile = toolListShareProfile(share);
+  const ordinary = toolsForShareProfile(agents, profile);
+  const native = toolsForShareProfile(structuredClone(agents), profile, undefined, true);
+  expect(definitionListBytes(native)).toBeLessThanOrEqual(share);
+  for (const name of ["coordinate_bots", "assignment_status", "list_bots", "list_room_targets", "post_to_thread", "tool_result_read"]) {
+    expect(names(native)).toContain(name);
+  }
+  expect(toolsForShareProfile(agents, profile)).toBe(ordinary);
+  expect(names(toolsForShareProfile(agents.filter((tool) => tool.name !== "list_bots"), profile, undefined, true))).not.toContain("list_bots");
+});
